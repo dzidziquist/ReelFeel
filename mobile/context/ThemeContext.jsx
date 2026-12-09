@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { useColorScheme } from 'react-native'
 import * as SecureStore from 'expo-secure-store'
 import { DARK, THEME_VARIANTS, UI_STYLES } from '../constants/theme'
+import { webDemo, webDemoTheme } from '../lib/webDemo/flag'
 
 const PREF_KEY       = 'theme_mode'
 const NAV_LABELS_KEY = 'navbar_show_labels'
@@ -20,11 +21,12 @@ const ThemeContext = createContext({
 
 export function ThemeProvider({ children }) {
   const systemScheme   = useColorScheme()
-  const [mode,             setModeState] = useState('system')
+  const [mode,             setModeState] = useState(webDemoTheme ?? 'system')
   const [navbarShowLabels, setNavLabels] = useState(false)
   const [uiStyle,          setStyleState] = useState('classic')
 
   useEffect(() => {
+    if (webDemo) return
     SecureStore.getItemAsync(PREF_KEY)
       .then(saved => { if (saved) setModeState(saved) })
       .catch(() => {})
