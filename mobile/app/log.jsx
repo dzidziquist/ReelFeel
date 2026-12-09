@@ -48,7 +48,7 @@ export default function LogEntry() {
     if (!tmdbId) return
     import('../lib/tmdb').then(({ fetchTMDBDetail }) =>
       fetchTMDBDetail(Number(tmdbId), type).then(d =>
-        setMedia({ tmdb_id: Number(tmdbId), media_type: type, title: d.title, year: d.year, poster_url: d.poster_path ? `https://image.tmdb.org/t/p/w500${d.poster_path}` : null })
+        setMedia({ tmdb_id: Number(tmdbId), media_type: type, title: d.title, year: d.year, poster_url: d.poster_url ?? (d.poster_path ? `https://image.tmdb.org/t/p/w500${d.poster_path}` : null) })
       ).catch(() => {})
     )
   }, [tmdbId])
@@ -84,7 +84,7 @@ export default function LogEntry() {
     setMedia({
       tmdb_id: r.tmdb_id, media_type: r.media_type,
       title: r.title, year: r.year,
-      poster_url: r.poster_path ? `https://image.tmdb.org/t/p/w500${r.poster_path}` : null,
+      poster_url: r.poster_url ?? (r.poster_path ? `https://image.tmdb.org/t/p/w500${r.poster_path}` : null),
     })
     setSearchResults([])
     setSearchQ('')
@@ -157,7 +157,7 @@ export default function LogEntry() {
                   style={[s.searchRow2, { backgroundColor: theme.bg2 }]}
                 >
                   {r.poster_path
-                    ? <Image source={{ uri: `https://image.tmdb.org/t/p/w92${r.poster_path}` }} style={s.miniPoster} resizeMode="cover" />
+                    ? <Image source={{ uri: r.poster_url ?? `https://image.tmdb.org/t/p/w92${r.poster_path}` }} style={s.miniPoster} resizeMode="cover" />
                     : <View style={[s.miniPoster, { backgroundColor: theme.bg1, alignItems: 'center', justifyContent: 'center' }]}><Text>🎬</Text></View>
                   }
                   <View>

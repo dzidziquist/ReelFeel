@@ -6,6 +6,7 @@ import {
 import { useRouter, useFocusEffect } from 'expo-router'
 import { Ionicons } from '@expo/vector-icons'
 import { getProfile, upsertProfile, getInsights, deleteAllMyData, deleteMyAccount } from '../../lib/queries'
+import { webDemo } from '../../lib/webDemo/flag'
 import { updateWidgetStats, updateWidgetEntry, updateWidgetWatchlist } from '../../lib/widgetBridge'
 import { DEMO_MODE } from '../../constants/demo'
 import { DEMO_PROFILE, DEMO_INSIGHTS } from '../../lib/demoData'
@@ -370,7 +371,7 @@ export default function Profile() {
             { icon: 'information-circle-outline', label: 'About ReelFeel', onPress: () => setAboutOpen(true),                            trail: 'chevron-forward' },
             { icon: 'shield-checkmark-outline',   label: 'Privacy Policy', onPress: () => Linking.openURL('https://reelfeel.me/privacy'), trail: 'open-outline' },
             { icon: 'log-out-outline',            label: 'Sign Out',       onPress: logout,                                               trail: 'chevron-forward', muted: true },
-          ].map((item, i, arr) => (
+          ].filter(item => !(webDemo && item.label === 'Sign Out')).map((item, i, arr) => (
             <TouchableOpacity
               key={item.label}
               style={[s.linkRow, i < arr.length - 1 && { borderBottomWidth: StyleSheet.hairlineWidth * 2, borderBottomColor: theme.border }]}
@@ -385,8 +386,8 @@ export default function Profile() {
           ))}
         </View>
 
-        {/* ── Danger Zone ── */}
-        <View style={s.dangerSection}>
+        {/* ── Danger Zone (not in the web demo) ── */}
+        {!webDemo && <View style={s.dangerSection}>
           <Text style={s.dangerLabel}>DANGER ZONE</Text>
           <TouchableOpacity style={s.dangerRow} onPress={confirmDeleteData}>
             <View style={s.dangerIcon}>
@@ -409,7 +410,7 @@ export default function Profile() {
             </View>
             <Ionicons name="chevron-forward" size={16} color="#ff4444" />
           </TouchableOpacity>
-        </View>
+        </View>}
 
       </ScrollView>
 

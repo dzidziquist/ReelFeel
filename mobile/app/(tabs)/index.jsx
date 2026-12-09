@@ -11,6 +11,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { getTrending, getNowPlaying, getPopularTV, getUpcoming, getAiringToday, getRecommendations, discoverByGenre } from '../../lib/tmdb'
 import { addToWatchlist, createEntry, deleteEntry, getWatchStates, watchKey, getRecommendationSeeds, getUserGenreAffinity } from '../../lib/queries'
 import { DEMO_MODE } from '../../constants/demo'
+import { webDemo } from '../../lib/webDemo/flag'
 import { toLocalDateString } from '../../lib/dates'
 import { displayType, bodyType, monoType } from '../../lib/typography'
 import { DEMO_HOME } from '../../lib/demoData'
@@ -525,6 +526,13 @@ export default function Home() {
             </View>
           </View>
 
+          {webDemo && (
+            <View style={[s.demoBanner, { backgroundColor: theme.bg1, borderColor: theme.border }]}>
+              <Ionicons name="film-outline" size={16} color={theme.textSub} />
+              <Text style={[s.demoText, { color: theme.textSub }]}>Sample films and shows to look around with.</Text>
+            </View>
+          )}
+
           {error ? (
             <View style={s.errorBox}>
               <Text style={s.errorText}>{error}</Text>
@@ -762,6 +770,8 @@ const s = StyleSheet.create({
 
   loadingBlock:{ alignItems: 'center', paddingVertical: 80, gap: 16 },
   loadingText: { fontSize: 13 },
+  demoBanner:  { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 16, marginBottom: 14, borderWidth: StyleSheet.hairlineWidth * 2, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 9 },
+  demoText:    { fontSize: 13, flex: 1 },
   errorBox:    { marginHorizontal: 16, marginBottom: 16, backgroundColor: '#3f0000', borderWidth: StyleSheet.hairlineWidth, borderColor: '#dc2626', borderRadius: 6, padding: 16, gap: 12 },
   errorText:   { color: '#fca5a5', fontSize: 13 },
   retryBtn:    { alignSelf: 'flex-start', borderWidth: StyleSheet.hairlineWidth, borderColor: '#fca5a5', borderRadius: 4, paddingHorizontal: 12, paddingVertical: 6 },
