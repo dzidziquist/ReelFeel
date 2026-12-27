@@ -1,7 +1,7 @@
 # Roadmap
 
 ## v2.1.0 — No login, and Sharing
-- **No login**: diaries are saved on the phone. Old accounts are imported once; Supabase is retired when everyone has moved.
+- **No login**: diaries are saved on the phone and synced through the user's own iCloud. Old accounts are imported once; Supabase is retired when everyone has moved.
 - **Instagram story share card**: on diary entry, generate a styled image (poster + title + star rating + emotions + ReelFeel logo) using `react-native-view-shot`, pass to iOS share sheet.
 
 ## v2.2.0 — Discovery & Personalisation

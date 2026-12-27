@@ -13,12 +13,14 @@ export default function Privacy() {
 
         <Section title="Overview">
           ReelFeel ("we", "our", or "us") is a personal film and TV tracking app. This policy explains where your
-          data is kept and your choices. From version 2.1, ReelFeel needs no account and your diary stays on your phone.
+          data is kept and your choices. From version 2.1, ReelFeel needs no account. Your diary stays on your phone and in your own iCloud.
         </Section>
 
         <Section title="Data We Collect">
           <b>Your diary:</b> films and TV shows watched, ratings, reviews, emotions, watch dates and your watchlist are
           saved on your phone. We do not receive them. If you back up your phone, the backup may include them.<br /><br />
+          <b>iCloud sync:</b> on iPhone, when iCloud Drive is on, a copy is kept in your private iCloud storage so your
+          devices stay matched. Apple stores it under your Apple Account. We cannot see it.<br /><br />
           <b>Old accounts:</b> versions before 2.1 required an account. If you made one, we hold its email address,
           username and the diary saved with it until you delete the account.<br /><br />
           <b>Device data:</b> we do not collect device identifiers, advertising IDs, or precise location.
@@ -43,8 +45,10 @@ export default function Privacy() {
         </Section>
 
         <Section title="Data Retention">
-          Data on your phone stays until you delete it or remove the app. Data in an old account stays until you delete
-          that account. You can do both from the Me tab in the app. Deletion is immediate and permanent.
+          Data on your phone stays until you delete it or remove the app. The iCloud copy stays until you choose Delete
+          All My Data in the app, or remove it in your iPhone's iCloud settings. Data in an old account stays until you delete
+          that account. You can do both from the Me tab in the app. Deletion is permanent. Your other devices remove their copies the next
+          time they sync.
         </Section>
 
         <Section title="Children's Privacy">

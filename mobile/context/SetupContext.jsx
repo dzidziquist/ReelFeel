@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import * as oldAccount from '../lib/oldAccount'
+import { startSync } from '../lib/icloudSync'
 
 const SetupContext = createContext(null)
 
@@ -14,7 +15,7 @@ export function SetupProvider({ children }) {
   const [error,   setError]   = useState('')
   const [account, setAccount] = useState(null)   // { id, email, imported } or null
   const [isNew,   setIsNew]   = useState(false)
-  const [version, setVersion] = useState(0)      // goes up when an import changes the diary
+  const [version, setVersion] = useState(0)      // goes up when an import or another device changes the diary
 
   const refresh = useCallback(async () => {
     const status = await oldAccount.getStatus()
@@ -54,6 +55,14 @@ export function SetupProvider({ children }) {
   }, [refresh, importDiary])
 
   useEffect(() => { start() }, [start])
+
+  useEffect(() => {
+    if (phase !== 'ready') return
+    return startSync(() => {
+      setVersion(v => v + 1)
+      refresh().catch(() => {})
+    })
+  }, [phase, refresh])
 
   const value = useMemo(() => ({
     phase, error, account, isNew, version, start, importDiary,

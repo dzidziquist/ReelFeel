@@ -9,6 +9,7 @@ import { BlurView } from 'expo-blur'
 import { Ionicons } from '@expo/vector-icons'
 import { getLibrary } from '../../lib/queries'
 import PosterCard from '../../components/PosterCard'
+import { useSetup } from '../../context/SetupContext'
 import { useTheme } from '../../context/ThemeContext'
 import { displayType } from '../../lib/typography'
 import { useTabBar } from '../../context/TabBarContext'
@@ -24,6 +25,7 @@ const FILTERS = [
 ]
 
 export default function Library() {
+  const { version } = useSetup()
   const { theme, isDark }   = useTheme()
   const { onScroll, reset } = useTabBar()
   const insets              = useSafeAreaInsets()
@@ -47,7 +49,7 @@ export default function Library() {
 
   useFocusEffect(useCallback(() => {
     load(filter).finally(() => setLoading(false))
-  }, [filter, load]))
+  }, [filter, load, version]))
 
   async function handleRefresh() { setRefreshing(true); await load(filter); setRefreshing(false) }
 

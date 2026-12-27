@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import {
   View, Text, Image, ScrollView, TouchableOpacity, ActivityIndicator,
   Alert, TextInput, Modal, RefreshControl, StyleSheet, Switch, Linking,
@@ -6,6 +6,7 @@ import {
 import { useRouter, useFocusEffect } from 'expo-router'
 import { Ionicons } from '@expo/vector-icons'
 import { getProfile, upsertProfile, getInsights, deleteAllMyData } from '../../lib/queries'
+import { getSyncState, syncNow, syncSupported, watchSyncState } from '../../lib/icloudSync'
 import { webDemo } from '../../lib/webDemo/flag'
 import { updateWidgetStats, updateWidgetEntry, updateWidgetWatchlist } from '../../lib/widgetBridge'
 import { DEMO_MODE } from '../../constants/demo'
@@ -110,8 +111,37 @@ const BRIGHTNESS_MODES = [
   { key: 'dark',   label: 'Dark',   icon: 'moon-outline' },
 ]
 
+function syncSummary({ status, error, lastSyncedAt }) {
+  if (status === 'off')     return 'Off. Turn on iCloud Drive in iPhone Settings to sync'
+  if (status === 'error')   return `Not synced: ${error}`
+  if (status === 'syncing' && !lastSyncedAt) return 'Syncing…'
+  if (!lastSyncedAt)        return 'Waiting to sync'
+  return `On. Synced ${new Date(lastSyncedAt).toLocaleTimeString('default', { hour: 'numeric', minute: '2-digit' })}`
+}
+
+function SyncRow({ theme }) {
+  const sync = useSyncExternalStore(watchSyncState, getSyncState, getSyncState)
+  return (
+    <View style={[s.section, { backgroundColor: theme.bg1, borderColor: theme.text }]}>
+      <Text style={[s.sectionLabel, { color: theme.textMut }]}>ICLOUD</Text>
+      <TouchableOpacity style={s.linkRow} onPress={syncNow} accessibilityRole="button" accessibilityHint="Syncs now">
+        <View style={[s.linkIconWrap, { backgroundColor: theme.bg2 }]}>
+          <Ionicons name={sync.status === 'off' || sync.status === 'error' ? 'cloud-offline-outline' : 'cloud-outline'} size={19} color={theme.gold} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={[s.linkText, { color: theme.text }]}>Sync Across My Devices</Text>
+          <Text style={[s.linkDesc, { color: theme.textMut }]}>{syncSummary(sync)}</Text>
+        </View>
+        {sync.status === 'syncing'
+          ? <ActivityIndicator size="small" color={theme.textMut} />
+          : <Ionicons name="refresh" size={16} color={theme.textMut} />}
+      </TouchableOpacity>
+    </View>
+  )
+}
+
 export default function Profile() {
-  const { account, importDiary, deleteOldAccount } = useSetup()
+  const { account, version, importDiary, deleteOldAccount } = useSetup()
   const router     = useRouter()
   const { theme, isDark, mode, setMode, navbarShowLabels, setNavbarShowLabels, uiStyle, setUiStyle } = useTheme()
   const { onScroll, reset } = useTabBar()
@@ -136,15 +166,15 @@ export default function Profile() {
     } catch (err) { setError(err.message) }
   }, [])
 
-  useFocusEffect(useCallback(() => { reset(); load().finally(() => setLoading(false)) }, [load]))
+  useFocusEffect(useCallback(() => { reset(); load().finally(() => setLoading(false)) }, [load, version]))
 
   async function handleRefresh() { setRefreshing(true); await load(); setRefreshing(false) }
   function handleEditSave(updates) { setProfile(prev => ({ ...prev, ...updates })); setEditOpen(false) }
 
   function confirmDeleteData() {
-    Alert.alert('Delete All My Data?', account
-      ? 'This will permanently delete all diary entries and your watchlist from this phone. The copy in your old online account is separate: use Delete Old Account for that.'
-      : 'This will permanently delete all your diary entries and watchlist. There is no other copy.', [
+    const where = syncSupported ? 'this phone, your iCloud and your other devices' : 'this phone'
+    Alert.alert('Delete All My Data?', `This will permanently delete all your diary entries and watchlist from ${where}.${
+      account ? ' The copy in your old online account is separate: use Delete Old Account for that.' : ''}`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete Data', style: 'destructive', onPress: async () => {
         try {
@@ -170,7 +200,7 @@ export default function Profile() {
   }
 
   function confirmDeleteAccount() {
-    Alert.alert('Delete Old Account?', 'Your old account and its online copy of your diary will be permanently deleted. Your diary on this phone stays, and becomes the only copy.', [
+    Alert.alert('Delete Old Account?', 'Your old account and its online copy of your diary will be permanently deleted. Your diary on this phone stays.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete Forever', style: 'destructive', onPress: async () => {
         setAccountBusy(true)
@@ -310,6 +340,9 @@ export default function Profile() {
             </TouchableOpacity>
           ))}
         </View>
+
+        {/* ── iCloud ── */}
+        {syncSupported && <SyncRow theme={theme} />}
 
         {/* ── Appearance ── */}
         <View style={[s.section, { backgroundColor: theme.bg1, borderColor: theme.text }]}>

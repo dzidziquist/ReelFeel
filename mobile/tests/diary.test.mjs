@@ -64,7 +64,7 @@ beforeEach(async () => {
   secureStore.clear()
   globalThis.beforeWrite = null
   server = { requests: [], diary_entries: [], watchlist: [], profile: { id: USER.id, username: 'filmfan', display_name: 'Film Fan' } }
-  await mutate(s => ({ dels: Object.entries(s).flatMap(([kind, map]) => [...map.keys()].map(id => [kind, id])) }))
+  await mutate(s => ({ raw: true, dels: Object.entries(s).flatMap(([kind, map]) => [...map.keys()].map(id => [kind, id])) }))
 })
 
 test('a new user works without any server but TMDB', async () => {
@@ -81,7 +81,7 @@ test('a new user works without any server but TMDB', async () => {
   assert.equal(film.entries.length, 1, 'film 1 and show 1 stay separate')
   assert.equal(film.entries[0].emotions[0].name, 'Joyful')
 
-  await q.updateEntry(String(film.entries[0].id), { rating: 3, watched_on: '2025-01-03', emotion_ids: [] })
+  await q.updateEntry(film.entries[0].id, { rating: 3, watched_on: '2025-01-03', emotion_ids: [] })
   const [latest] = await q.getDiary()
   assert.equal(latest.rating, 3)
   assert.equal((await q.getInsights()).totalEntries, 2)
@@ -108,7 +108,7 @@ test('a whole old diary comes over, past the 1,000 row limit', async () => {
   assert.deepEqual(first.emotions.map(e => e.name), ['Joyful', 'Nostalgic'])
   assert.ok((await q.getEmotions()).some(e => e.name === 'Nostalgic'), 'an emotion the app does not know is kept')
   assert.equal((await q.getWatchlist())[0].media.title, 'Eight')
-  assert.deepEqual(await q.getProfile(), { display_name: 'Film Fan', created_at: USER.created_at })
+  assert.deepEqual(await q.getProfile(), { display_name: 'Film Fan', created_at: '2024-01-01T00:00:00.000Z' })
   assert.equal((await old.getStatus()).account.imported, true)
 
   const onDisk = new DatabaseSync(dbPath).prepare("SELECT count(*) n FROM records WHERE kind = 'entry'").get().n

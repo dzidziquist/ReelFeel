@@ -39,6 +39,12 @@
       "expo-router",
       "expo-secure-store",
       "expo-sqlite",
+      [
+        "react-native-cloud-storage",
+        {
+          "iCloudContainerEnvironment": "Production"
+        }
+      ],
       "expo-image",
       "expo-status-bar",
       [

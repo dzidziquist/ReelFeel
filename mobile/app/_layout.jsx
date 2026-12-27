@@ -39,6 +39,7 @@ function WidgetRefresher() {
 }
 
 // First launch only: say hello, and offer to bring over a diary from an old account.
+// Also leaves the welcome screen by itself if a diary arrives from iCloud meanwhile.
 function WelcomeGuard() {
   const { isNew } = useSetup()
   const segments  = useSegments()
@@ -46,7 +47,8 @@ function WelcomeGuard() {
 
   useEffect(() => {
     if (isNew && segments[0] !== '(auth)') router.replace('/(auth)/welcome')
-  }, [isNew])
+    else if (!isNew && segments[1] === 'welcome') router.dismissTo('/(tabs)')
+  }, [isNew, segments[1]])
 
   return null
 }

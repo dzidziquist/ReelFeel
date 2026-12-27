@@ -6,8 +6,12 @@ import { fileURLToPath } from 'node:url'
 
 const stand = {
   'react-native-url-polyfill/auto': '',
+  'react-native': `
+    export const Platform = { OS: 'ios' }
+    export const AppState = { addEventListener: () => ({ remove() {} }) }`,
   'expo-secure-store': `
     const m = globalThis.secureStore
+    export const AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY = 1
     export const getItemAsync = async k => m.get(k) ?? null
     export const setItemAsync = async (k, v) => { m.set(k, v) }
     export const deleteItemAsync = async k => { m.delete(k) }`,

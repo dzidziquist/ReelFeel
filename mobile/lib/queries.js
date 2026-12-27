@@ -2,7 +2,7 @@
 import { fetchTMDBDetail, TMDB_IMG } from './tmdb'
 import { toLocalDateString, addDaysToDateString } from './dates'
 import { EMOTIONS } from '../constants/emotions'
-import { loadStore, mutate, nextId } from './localStore'
+import { loadStore, mediaKey, mutate, newId } from './localStore'
 
 const toURL      = p => p ? `${TMDB_IMG}/w500${p}`      : null
 const toBackdrop = p => p ? `${TMDB_IMG}/original${p}`  : null
@@ -15,14 +15,15 @@ function fmtMedia(m) {
 const normType = t => (t === 'movie' ? 'film' : t)
 
 // TMDB numbers films and TV shows separately, so a tmdb_id alone is ambiguous.
-// Key for the Map returned by getWatchStates.
-export const watchKey = item => `${normType(item.media_type)}:${item.tmdb_id}`
+// Key for the Map returned by getWatchStates, and the id of a stored title.
+export const watchKey = mediaKey
 
 const findMedia = (store, tmdbId, mediaType) =>
   [...store.media.values()].find(m =>
     m.tmdb_id === Number(tmdbId) && (!mediaType || m.media_type === normType(mediaType)))
 
-const byDate = (a, b) => b.watched_on.localeCompare(a.watched_on) || b.id - a.id
+const newest = (a, b) => (a < b ? 1 : a > b ? -1 : 0)
+const byDate = (a, b) => newest(a.watched_on, b.watched_on) || newest(a.created_at, b.created_at) || newest(a.id, b.id)
 
 const allEmotions = store => [...EMOTIONS, ...store.emotion.values()]
 
@@ -55,7 +56,7 @@ async function mediaDetails(tmdbId, mediaType) {
 function ensureMedia(store, details) {
   const existing = findMedia(store, details.tmdb_id, details.media_type)
   if (existing) return { media: existing, puts: [] }
-  const media = { ...details, id: nextId(store.media) }
+  const media = { ...details, id: mediaKey(details) }
   return { media, puts: [['media', media.id, media]] }
 }
 
@@ -86,7 +87,7 @@ export async function createEntry({ tmdb_id, media_type, rating, watched_on, rev
   return mutate(store => {
     const { media, puts } = ensureMedia(store, details)
     const entry = {
-      id: nextId(store.entry), media_id: media.id, watched_on, rating,
+      id: newId(), media_id: media.id, watched_on, rating,
       review: review || '', rewatch: !!rewatch,
       season_number: season_number || null, episode_number: episode_number || null,
       created_at: new Date().toISOString(), emotion_ids: [...emotion_ids],
@@ -100,7 +101,7 @@ export async function createEntry({ tmdb_id, media_type, rating, watched_on, rev
 
 export async function updateEntry(id, { rating, watched_on, review, rewatch, emotion_ids = [], season_number, episode_number }) {
   return mutate(store => {
-    const entry = store.entry.get(Number(id))
+    const entry = store.entry.get(id)
     if (!entry) throw new Error('This entry no longer exists.')
     return { puts: [['entry', entry.id, {
       ...entry, rating, watched_on, review: review || '', rewatch: !!rewatch, emotion_ids: [...emotion_ids],
@@ -110,7 +111,7 @@ export async function updateEntry(id, { rating, watched_on, review, rewatch, emo
 }
 
 export async function deleteEntry(id) {
-  return mutate(() => ({ dels: [['entry', Number(id)]] }))
+  return mutate(() => ({ dels: [['entry', id]] }))
 }
 
 // ── Insights ──────────────────────────────────────────────────
@@ -183,7 +184,7 @@ export async function getLibrary(type) {
 export async function getWatchlist() {
   const store = await loadStore()
   return [...store.watchlist.values()]
-    .sort((a, b) => new Date(b.added_at) - new Date(a.added_at) || b.id - a.id)
+    .sort((a, b) => newest(a.added_at, b.added_at) || newest(a.id, b.id))
     .map(w => ({ id: w.id, added_at: w.added_at, media: fmtMedia(store.media.get(w.media_id)) }))
 }
 
@@ -192,7 +193,8 @@ export async function addToWatchlist(tmdbId, mediaType) {
   return mutate(store => {
     const { media, puts } = ensureMedia(store, details)
     if ([...store.watchlist.values()].some(w => w.media_id === media.id)) return {}
-    const row = { id: nextId(store.watchlist), media_id: media.id, added_at: new Date().toISOString() }
+    // One row per title, so adding it on two devices is still one row
+    const row = { id: media.id, media_id: media.id, added_at: new Date().toISOString() }
     return { puts: [...puts, ['watchlist', row.id, row]] }
   })
 }
@@ -215,13 +217,13 @@ export async function removeFromWatchlistByTmdbId(tmdbId, mediaType) {
 
 // ── Profile ───────────────────────────────────────────────────
 export async function getProfile() {
-  const profile = (await loadStore()).meta.get('profile')
+  const profile = (await loadStore()).profile.get('me')
   return { display_name: profile?.display_name ?? '', created_at: profile?.created_at ?? null }
 }
 
 export async function upsertProfile({ display_name }) {
   return mutate(store => ({
-    puts: [['meta', 'profile', { ...store.meta.get('profile'), display_name }]],
+    puts: [['profile', 'me', { created_at: new Date().toISOString(), ...store.profile.get('me'), display_name }]],
   }))
 }
 
@@ -357,5 +359,6 @@ export async function getUserGenreAffinity() {
 export async function deleteAllMyData() {
   return mutate(store => ({
     dels: ['entry', 'watchlist', 'media'].flatMap(kind => [...store[kind].keys()].map(id => [kind, id])),
+    puts: [['meta', 'clear_icloud', true]],
   }))
 }

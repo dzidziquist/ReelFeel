@@ -3,10 +3,11 @@
 // phone, and can delete the account afterwards. Nothing new is ever sent there.
 // Once everyone has moved, delete this file, lib/supabase.js and app/(auth).
 import { supabase, readStoredUser, forgetSession } from './supabase'
-import { loadStore, mutate, nextId } from './localStore'
+import { loadStore, mediaKey, mutate } from './localStore'
 import { EMOTIONS } from '../constants/emotions'
 
 const PAGE = 1000
+const LONG_AGO = new Date(0).toISOString()
 const importKey = userId => `import:${userId}`
 
 const describe = (store, user) =>
@@ -24,9 +25,10 @@ export async function getStatus() {
 }
 
 export async function finishWelcome() {
-  await mutate(store => ({ puts: [
+  await mutate(store => ({ raw: true, puts: [
     ['meta', 'welcomed', true],
-    ...(store.meta.has('profile') ? [] : [['meta', 'profile', { display_name: '', created_at: new Date().toISOString() }]]),
+    // Dated long ago, so that a name set on another device replaces this blank one
+    ...(store.profile.has('me') ? [] : [['profile', 'me', { display_name: '', created_at: new Date().toISOString(), updated_at: LONG_AGO }]]),
   ] }))
 }
 
@@ -58,8 +60,9 @@ async function fetchAll(table, columns, userId) {
 
 /**
  * Copies the signed-in old account's diary, watchlist and name onto this phone.
- * All or nothing, and safe to repeat: rows brought over before are skipped,
- * even if they have since been deleted here.
+ * All or nothing, and safe to repeat, here or on another device: each row keeps
+ * an id made from its old one and the date it was made. So a row already here is
+ * left alone, and anything edited or deleted since stays that way after a sync.
  */
 export async function importDiary() {
   const user = await requireUser()
@@ -73,74 +76,66 @@ export async function importDiary() {
   if ((await requireUser()).id !== user.id) throw new Error('Your old account changed while copying. Please try again.')
 
   return mutate(store => {
-    const before = store.meta.get(importKey(user.id)) ?? { entry_ids: [], watchlist_ids: [] }
-    const seenEntries = new Set(before.entry_ids)
-    const seenWatch   = new Set(before.watchlist_ids)
     const puts = []
+    const iso  = t => new Date(t).toISOString()
+    const isNew = (kind, id, at) =>
+      !store[kind].has(id) && !(store.deleted.get(`${kind}:${id}`) >= at)
 
-    const keyOf   = m => `${m.media_type === 'movie' ? 'film' : m.media_type}:${m.tmdb_id}`
-    const mediaId = new Map([...store.media.values()].map(m => [keyOf(m), m.id]))
-    let newMedia  = nextId(store.media)
-    const toMedia = row => {
-      const key = keyOf(row)
-      if (!mediaId.has(key)) {
-        const { watch_providers, ...media } = row
-        media.id = newMedia++
-        media.media_type = key.split(':')[0]
-        mediaId.set(key, media.id)
-        puts.push(['media', media.id, media])
+    const added = new Set(store.media.keys())
+    const toMedia = ({ watch_providers, ...row }) => {
+      const id = mediaKey(row)
+      if (!added.has(id)) {
+        added.add(id)
+        puts.push(['media', id, { ...row, id, media_type: id.split(':')[0], updated_at: LONG_AGO }])
       }
-      return mediaId.get(key)
+      return id
     }
 
     // The database numbered emotions its own way, so match them by name
     const emotionId = new Map([...EMOTIONS, ...store.emotion.values()].map(e => [e.name, e.id]))
-    let newEmotion  = Math.max(1000, nextId(store.emotion))
     const toEmotion = e => {
       if (!emotionId.has(e.name)) {
-        emotionId.set(e.name, newEmotion)
-        puts.push(['emotion', newEmotion, { ...e, id: newEmotion }])
-        newEmotion++
+        const id = `old:${e.name}`
+        emotionId.set(e.name, id)
+        puts.push(['emotion', id, { ...e, id, updated_at: LONG_AGO }])
       }
       return emotionId.get(e.name)
     }
 
-    let newEntry = nextId(store.entry)
-    let added = 0
-    for (const { id, media, diary_entry_emotions, ...rest } of entries) {
-      if (seenEntries.has(id)) continue
-      seenEntries.add(id)
-      const entry = {
-        ...rest, id: newEntry++, media_id: toMedia(media),
+    let count = 0
+    for (const { id: oldId, media, diary_entry_emotions, ...rest } of entries) {
+      const id = `old-${oldId}`
+      const at = iso(rest.created_at)
+      if (!isNew('entry', id, at)) continue
+      puts.push(['entry', id, {
+        ...rest, id, media_id: toMedia(media), created_at: at, updated_at: at,
         emotion_ids: diary_entry_emotions.map(x => x.emotions).filter(Boolean).map(toEmotion),
-      }
-      puts.push(['entry', entry.id, entry])
-      added++
+      }])
+      count++
     }
 
-    const listed = new Set([...store.watchlist.values()].map(w => w.media_id))
-    let newWatch = nextId(store.watchlist)
-    for (const { id, media, added_at } of watchlist) {
-      if (seenWatch.has(id)) continue
-      seenWatch.add(id)
-      const media_id = toMedia(media)
-      if (listed.has(media_id)) continue
-      listed.add(media_id)
-      puts.push(['watchlist', newWatch, { id: newWatch, media_id, added_at }])
-      newWatch++
+    const listed = new Set()
+    for (const { media, added_at } of watchlist) {
+      const id = mediaKey(media)
+      const at = iso(added_at)
+      if (listed.has(id) || !isNew('watchlist', id, at)) continue
+      listed.add(id)
+      puts.push(['watchlist', id, { id, media_id: toMedia(media), added_at: at, updated_at: at }])
     }
 
-    const here = store.meta.get('profile')
+    const here = store.profile.get('me')
     const old  = profileRes.data
+    const since = iso(user.created_at)
     puts.push(
-      ['meta', 'profile', {
+      ['profile', 'me', {
         display_name: here?.display_name || old?.display_name || old?.username || user.user_metadata?.username || '',
-        created_at:   [here?.created_at, user.created_at].filter(Boolean).sort()[0] ?? null,
+        created_at:   here?.created_at < since ? here.created_at : since,
+        updated_at:   here?.display_name ? here.updated_at : since,
       }],
-      ['meta', importKey(user.id), { entry_ids: [...seenEntries], watchlist_ids: [...seenWatch] }],
+      ['meta', importKey(user.id), true],
       ['meta', 'welcomed', true],
     )
-    return { puts, result: { added } }
+    return { puts, raw: true, result: { added: count } }
   })
 }
 

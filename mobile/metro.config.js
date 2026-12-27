@@ -9,6 +9,7 @@ if (process.env.EXPO_PUBLIC_WEB_DEMO === '1') {
   const demo = path.join(__dirname, 'lib', 'webDemo');
   const swap = {
     [path.join(__dirname, 'lib', 'oldAccount.js')]: path.join(demo, 'oldAccount.js'),
+    [path.join(__dirname, 'lib', 'icloudSync.js')]: path.join(demo, 'icloudSync.js'),
     [path.join(__dirname, 'lib', 'queries.js')]: path.join(demo, 'queries.js'),
     [path.join(__dirname, 'lib', 'tmdb.js')]: path.join(demo, 'tmdb.js'),
   };

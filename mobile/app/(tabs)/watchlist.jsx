@@ -14,6 +14,7 @@ import { DEMO_MODE } from '../../constants/demo'
 import { DEMO_WATCHLIST } from '../../lib/demoData'
 import PosterCard from '../../components/PosterCard'
 import { FilterPanel } from '../../components/FilterSortBar'
+import { useSetup } from '../../context/SetupContext'
 import { useTheme } from '../../context/ThemeContext'
 import { displayType } from '../../lib/typography'
 import { usePersistedState } from '../../lib/usePersistedState'
@@ -117,6 +118,7 @@ function WatchlistListItem({ item, onPress, onLog, onRemove, theme }) {
 }
 
 export default function Watchlist() {
+  const { version } = useSetup()
   const { theme, isDark }   = useTheme()
   const { onScroll, reset } = useTabBar()
   const router              = useRouter()
@@ -143,7 +145,7 @@ export default function Watchlist() {
     catch (err) { setError(err.message) }
   }, [])
 
-  useFocusEffect(useCallback(() => { reset(); load().catch(() => {}) }, [load]))
+  useFocusEffect(useCallback(() => { reset(); load().catch(() => {}) }, [load, version]))
   useEffect(() => { load().finally(() => setLoading(false)) }, [load])
 
   async function handleRefresh() { setRefreshing(true); await load(); setRefreshing(false) }

@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, Alert, StyleSheet } from 'react-native'
 import { useRouter } from 'expo-router'
 import { useSetup } from '../../context/SetupContext'
 import { useTheme } from '../../context/ThemeContext'
+import { syncSupported } from '../../lib/icloudSync'
 
 export default function Welcome() {
   const { finishWelcome } = useSetup()
@@ -13,8 +14,7 @@ export default function Welcome() {
   async function begin() {
     setBusy(true)
     try {
-      await finishWelcome()
-      router.dismissTo('/(tabs)')
+      await finishWelcome()   // WelcomeGuard then opens the app
     } catch (err) {
       Alert.alert('Error', err.message)
       setBusy(false)
@@ -27,7 +27,11 @@ export default function Welcome() {
       <Text style={[s.title, { color: theme.text }]}>ReelFeel</Text>
       <View style={[s.underline, { backgroundColor: theme.red }]} />
       <Text style={[s.subtitle, { color: theme.gold }]}>your feelings, your films.</Text>
-      <Text style={[s.body, { color: theme.textSub }]}>No account needed. Your diary stays on this phone.</Text>
+      <Text style={[s.body, { color: theme.textSub }]}>
+        {syncSupported
+          ? 'No account needed. Your diary stays on this phone and in your own iCloud.'
+          : 'No account needed. Your diary stays on this phone.'}
+      </Text>
 
       <TouchableOpacity accessibilityRole="button" onPress={begin} disabled={busy} style={[s.btn, { backgroundColor: theme.red }]}>
         <Text style={s.btnText}>Start my diary</Text>
