@@ -9,17 +9,18 @@ export default function Privacy() {
         </Link>
         <p style={{ fontSize: 11, letterSpacing: '0.2em', textTransform: 'uppercase', color: '#6b6b6b', marginBottom: 12 }}>ReelFeel</p>
         <h1 style={{ fontSize: 32, fontWeight: 900, marginBottom: 8, color: '#d4af37' }}>Privacy Policy</h1>
-        <p style={{ fontSize: 13, color: '#6b6b6b', marginBottom: 48 }}>Last updated: June 2026</p>
+        <p style={{ fontSize: 13, color: '#6b6b6b', marginBottom: 48 }}>Last updated: December 2026</p>
 
         <Section title="Overview">
-          ReelFeel ("we", "our", or "us") is a personal film and TV tracking app. This policy explains what data we
-          collect, how we use it, and your rights. We collect only what is necessary to provide the service.
+          ReelFeel ("we", "our", or "us") is a personal film and TV tracking app. This policy explains where your
+          data is kept and your choices. From version 2.1, ReelFeel needs no account and your diary stays on your phone.
         </Section>
 
         <Section title="Data We Collect">
-          <b>Account data:</b> email address and username, collected when you create an account.<br /><br />
-          <b>Usage data:</b> diary entries you create (films and TV shows watched, ratings, reviews, emotions tagged,
-          watch dates). This data is yours and is only used to power your personal diary and statistics.<br /><br />
+          <b>Your diary:</b> films and TV shows watched, ratings, reviews, emotions, watch dates and your watchlist are
+          saved on your phone. We do not receive them. If you back up your phone, the backup may include them.<br /><br />
+          <b>Old accounts:</b> versions before 2.1 required an account. If you made one, we hold its email address,
+          username and the diary saved with it until you delete the account.<br /><br />
           <b>Device data:</b> we do not collect device identifiers, advertising IDs, or precise location.
         </Section>
 
@@ -27,23 +28,23 @@ export default function Privacy() {
           <ul style={{ paddingLeft: 20, lineHeight: 1.8 }}>
             <li>To provide and maintain your personal diary and watchlist</li>
             <li>To generate your personal watch statistics and recommendations</li>
-            <li>To authenticate your account securely</li>
+            <li>To let you copy an old account's diary onto your phone</li>
             <li>We do not sell your data to third parties</li>
             <li>We do not use your data for advertising</li>
           </ul>
         </Section>
 
         <Section title="Third-Party Services">
-          <b>Supabase</b> — database and authentication provider. Your data is stored securely on Supabase
-          infrastructure. See supabase.com/privacy.<br /><br />
+          <b>Supabase</b> — stores accounts and diaries made before version 2.1. It is not used if you never had an account. See supabase.com/privacy.<br /><br />
           <b>TMDB (The Movie Database)</b> — used to fetch film and TV metadata (titles, posters, descriptions).
-          No personal data is shared with TMDB. This product uses the TMDb API but is not endorsed or certified by TMDb.{' '}
+          Your phone contacts TMDB directly to search and load titles, so TMDB receives those requests. We do not send it
+          your ratings, reviews or name. This product uses the TMDb API but is not endorsed or certified by TMDb.{' '}
           <a href="https://www.themoviedb.org/terms-of-use" target="_blank" rel="noopener noreferrer" style={{textDecoration:'underline'}}>TMDb Terms of Use</a>.
         </Section>
 
         <Section title="Data Retention">
-          Your data is retained for as long as your account is active. You can delete all your data and your account
-          at any time from the Me tab in the app. Deletion is immediate and permanent.
+          Data on your phone stays until you delete it or remove the app. Data in an old account stays until you delete
+          that account. You can do both from the Me tab in the app. Deletion is immediate and permanent.
         </Section>
 
         <Section title="Children's Privacy">

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import {
   View, Text, FlatList, TouchableOpacity, ActivityIndicator,
   RefreshControl, Dimensions, Alert, StyleSheet, Modal, Pressable,
@@ -45,10 +45,9 @@ export default function Library() {
     }
   }, [])
 
-  useEffect(() => {
-    setLoading(true)
+  useFocusEffect(useCallback(() => {
     load(filter).finally(() => setLoading(false))
-  }, [filter, load])
+  }, [filter, load]))
 
   async function handleRefresh() { setRefreshing(true); await load(filter); setRefreshing(false) }
 

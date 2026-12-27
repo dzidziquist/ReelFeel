@@ -1,3 +1,4 @@
+// Used only by lib/oldAccount.js, to bring over diaries from the days of logins.
 import 'react-native-url-polyfill/auto'
 import { createClient } from '@supabase/supabase-js'
 import * as SecureStore from 'expo-secure-store'
@@ -34,10 +35,23 @@ const adapter = {
   },
 }
 
+// The name supabase-js picks by default, spelled out because readStoredUser
+// must find sessions saved by earlier versions of the app.
+const storageKey = `sb-${new URL(supabaseUrl).hostname.split('.')[0]}-auth-token`
+
+/** The old account this phone is signed in to, without asking the network. */
+export async function readStoredUser() {
+  const raw = await adapter.getItem(storageKey)
+  if (!raw) return null
+  try { return JSON.parse(raw)?.user ?? null } catch { return null }
+}
+
 export const supabase = createClient(supabaseUrl, supabaseKey, {
   auth: {
     storage: adapter,
-    autoRefreshToken: true,
+    storageKey,
+    // Refreshed when an import needs it; otherwise the app stays off the server
+    autoRefreshToken: false,
     persistSession: true,
     detectSessionInUrl: false,
     // PKCE: email links carry a one-time code that only this device can
@@ -46,3 +60,9 @@ export const supabase = createClient(supabaseUrl, supabaseKey, {
     flowType: 'pkce',
   },
 })
+
+/** Signs out on this phone even if the server cannot be reached. */
+export async function forgetSession() {
+  await supabase.auth.signOut({ scope: 'local' }).catch(() => {})
+  await adapter.removeItem(storageKey)
+}

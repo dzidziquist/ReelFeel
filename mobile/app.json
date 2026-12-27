@@ -2,7 +2,7 @@
   "expo": {
     "name": "ReelFeel",
     "slug": "reelfeel",
-    "version": "2.0.2",
+    "version": "2.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -38,6 +38,7 @@
     "plugins": [
       "expo-router",
       "expo-secure-store",
+      "expo-sqlite",
       "expo-image",
       "expo-status-bar",
       [

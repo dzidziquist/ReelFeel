@@ -57,12 +57,6 @@ export function updateWidgetWatchlist(watchlist = []) {
   flush()
 }
 
-// Wipe the widget (e.g. on sign-out) so it never shows a previous user's data.
-export function clearWidget() {
-  cached = EMPTY
-  flush()
-}
-
 export function updateWidgetStats(stats) {
   cached = { ...cached, stats: mapStats(stats) }
   flush()

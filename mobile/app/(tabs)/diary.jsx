@@ -170,11 +170,7 @@ export default function Diary() {
       setEmotions(emos)
       updateWidgetEntry(data)
     } catch (err) {
-      if (err?.code === 'PGRST205' || err?.message?.includes('schema cache')) {
-        setError('Database tables not found. Run supabase/schema.sql in your Supabase SQL Editor.')
-      } else {
-        setError(err.message)
-      }
+      setError(err.message)
     }
   }, [])
 

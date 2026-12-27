@@ -3,12 +3,13 @@ import {
   View, Text, TextInput, TouchableOpacity,
   KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator, StyleSheet,
 } from 'react-native'
-import { Link, useRouter } from 'expo-router'
-import { useAuth } from '../../context/AuthContext'
+import { useRouter } from 'expo-router'
+import { useSetup } from '../../context/SetupContext'
+import { signIn } from '../../lib/oldAccount'
 import { useTheme } from '../../context/ThemeContext'
 
 export default function Login() {
-  const { login }  = useAuth()
+  const { importDiary } = useSetup()
   const router     = useRouter()
   const { theme }  = useTheme()
 
@@ -23,9 +24,11 @@ export default function Login() {
     setError('')
     setLoading(true)
     try {
-      await login({ email, password })
+      await signIn({ email, password })
+      await importDiary()
+      router.dismissTo('/(tabs)')
     } catch (err) {
-      setError(err.message || 'Login failed.')
+      setError(err.message || 'Could not bring your diary over.')
     } finally {
       setLoading(false)
     }
@@ -40,8 +43,12 @@ export default function Login() {
             <Text style={s.logoEmoji}>🎞️</Text>
             <Text style={[s.title, { color: theme.text }]}>ReelFeel</Text>
             <View style={[s.titleUnderline, { backgroundColor: theme.red }]} />
-            <Text style={[s.subtitle, { color: theme.gold }]}>your feelings, your films.</Text>
+            <Text style={[s.subtitle, { color: theme.gold }]}>bring your old diary over.</Text>
           </View>
+
+          <Text style={[s.intro, { color: theme.textSub }]}>
+            Sign in once to copy your diary and watchlist onto this phone. After that, ReelFeel needs no login.
+          </Text>
 
           {error ? (
             <View style={[s.errorBox, { borderColor: theme.red, backgroundColor: theme.bg1 }]}>
@@ -83,15 +90,15 @@ export default function Login() {
           >
             {loading
               ? <ActivityIndicator color="#fff" />
-              : <Text style={s.btnText}>Sign in</Text>
+              : <Text style={s.btnText}>Bring my diary over</Text>
             }
           </TouchableOpacity>
 
           <View style={s.footer}>
-            <Text style={[s.footerMut, { color: theme.textMut }]}>No account?</Text>
-            <Link href="/(auth)/register">
-              <Text style={[s.footerLink, { color: theme.gold }]}>  Sign up</Text>
-            </Link>
+            <Text style={[s.footerMut, { color: theme.textMut }]}>Not now?</Text>
+            <TouchableOpacity onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)')}>
+              <Text style={[s.footerLink, { color: theme.gold }]}>  Go back</Text>
+            </TouchableOpacity>
           </View>
 
         </View>
@@ -104,7 +111,8 @@ const s = StyleSheet.create({
   flex:           { flex: 1 },
   scroll:         { flexGrow: 1, justifyContent: 'center' },
   inner:          { paddingHorizontal: 26, paddingVertical: 48 },
-  logoWrap:       { alignItems: 'center', marginBottom: 44 },
+  logoWrap:       { alignItems: 'center', marginBottom: 28 },
+  intro:          { fontSize: 14, lineHeight: 21, textAlign: 'center', marginBottom: 28 },
   logoEmoji:      { fontSize: 54, marginBottom: 6 },
   title:          { fontSize: 42, fontWeight: '900', textAlign: 'center', letterSpacing: -1.5 },
   titleUnderline: { height: 4, width: 80, borderRadius: 2, marginTop: 6, marginBottom: 10 },
