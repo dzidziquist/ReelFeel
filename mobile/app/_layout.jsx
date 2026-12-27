@@ -1,20 +1,20 @@
 import { useEffect, useRef } from 'react'
-import { View, ActivityIndicator, AppState, Alert } from 'react-native'
+import { AppState, Alert } from 'react-native'
 import { Stack, useRouter, useSegments } from 'expo-router'
 import * as Linking from 'expo-linking'
-import { AuthProvider, useAuth } from '../context/AuthContext'
+import { SetupProvider, useSetup } from '../context/SetupContext'
 import { ThemeProvider, useTheme } from '../context/ThemeContext'
 import ErrorBoundary from '../components/ErrorBoundary'
-import { supabase } from '../lib/supabase'
-import { getDiary, getWatchlist, getInsights, invalidateInsightsCache } from '../lib/queries'
-import { updateWidgetEntry, updateWidgetWatchlist, updateWidgetStats, clearWidget } from '../lib/widgetBridge'
+import SetupScreen from '../components/SetupScreen'
+import { openEmailLink } from '../lib/oldAccount'
+import { getDiary, getWatchlist, getInsights } from '../lib/queries'
+import { updateWidgetEntry, updateWidgetWatchlist, updateWidgetStats } from '../lib/widgetBridge'
 
 function WidgetRefresher() {
-  const { user } = useAuth()
+  const { version } = useSetup()
   const lastRefresh = useRef(0)
 
   async function refresh(force = false) {
-    if (!user) return
     const now = Date.now()
     if (!force && now - lastRefresh.current < 5 * 60 * 1000) return
     lastRefresh.current = now
@@ -26,37 +26,29 @@ function WidgetRefresher() {
     } catch (_) {}
   }
 
-  useEffect(() => {
-    if (!user) {
-      invalidateInsightsCache()
-      clearWidget()
-      return
-    }
-    refresh(true)
-  }, [user])
+  useEffect(() => { refresh(true) }, [version])
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', state => {
       if (state === 'active') refresh()
     })
     return () => sub.remove()
-  }, [user])
+  }, [])
 
   return null
 }
 
-function AuthGuard() {
-  const { user, loading, recoverySession } = useAuth()
-  const segments = useSegments()
-  const router   = useRouter()
+// First launch only: say hello, and offer to bring over a diary from an old account.
+// Also leaves the welcome screen by itself if a diary arrives from iCloud meanwhile.
+function WelcomeGuard() {
+  const { isNew } = useSetup()
+  const segments  = useSegments()
+  const router    = useRouter()
 
   useEffect(() => {
-    if (loading) return
-    const inAuth = segments[0] === '(auth)'
-    if (!user && !inAuth) router.replace('/(auth)/login')
-    // A password-reset session is signed in but must stay on the reset screen
-    else if (user && inAuth && !recoverySession) router.replace('/(tabs)')
-  }, [user, loading, recoverySession])
+    if (isNew && segments[0] !== '(auth)') router.replace('/(auth)/welcome')
+    else if (!isNew && segments[1] === 'welcome') router.dismissTo('/(tabs)')
+  }, [isNew, segments[1]])
 
   return null
 }
@@ -75,29 +67,21 @@ function AppStack() {
 }
 
 function AppContent() {
-  const { theme } = useTheme()
-  const { loading } = useAuth()
-
-  if (loading) {
-    return (
-      <View style={{ flex: 1, backgroundColor: theme.bg0, alignItems: 'center', justifyContent: 'center' }}>
-        <ActivityIndicator size="large" color={theme.red} />
-      </View>
-    )
-  }
-
+  const { phase } = useSetup()
+  if (phase !== 'ready') return <SetupScreen />
   return (
     <>
-      <AuthGuard />
-      <DeepLinkHandler />
+      <WelcomeGuard />
+      <EmailLinkHandler />
       <WidgetRefresher />
       <AppStack />
     </>
   )
 }
 
-function DeepLinkHandler() {
-  const { beginRecovery, cancelRecovery } = useAuth()
+// Links in emails about an old account: password resets and sign-up confirmations.
+function EmailLinkHandler() {
+  const { importDiary } = useSetup()
   const router  = useRouter()
   const handled = useRef(new Set())
 
@@ -121,11 +105,8 @@ function DeepLinkHandler() {
       if (!code || handled.current.has(code)) return
       handled.current.add(code)
 
-      if (isReset) beginRecovery()
-      const { data, error } = await supabase.auth.exchangeCodeForSession(String(code))
-        .catch(err => ({ data: null, error: err }))
-      if (error) {
-        if (isReset) cancelRecovery()
+      let recovery
+      try { recovery = await openEmailLink(String(code)) } catch {
         Alert.alert(
           'Could not open link',
           'Open the email link on the same device you requested it from, or request a new one.',
@@ -133,10 +114,12 @@ function DeepLinkHandler() {
         if (isReset) router.replace('/(auth)/forgot-password')
         return
       }
-      if (data?.redirectType === 'PASSWORD_RECOVERY' && !isReset) {
-        beginRecovery()
-        router.replace('/(auth)/reset-password')
-      }
+      if (isReset) return
+      if (recovery) { router.replace('/(auth)/reset-password'); return }
+      try {
+        await importDiary()
+        router.dismissTo('/(tabs)')
+      } catch (err) { Alert.alert('Your diary has not moved yet', err.message) }
     }
     Linking.getInitialURL().then(url => { if (url) handleUrl({ url }) })
     const sub = Linking.addEventListener('url', handleUrl)
@@ -149,9 +132,9 @@ export default function RootLayout() {
   return (
     <ErrorBoundary>
       <ThemeProvider>
-        <AuthProvider>
+        <SetupProvider>
           <AppContent />
-        </AuthProvider>
+        </SetupProvider>
       </ThemeProvider>
     </ErrorBoundary>
   )

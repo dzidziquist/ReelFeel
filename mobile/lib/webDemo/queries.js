@@ -1,5 +1,5 @@
 // Web demo stand-in for lib/queries.js: same functions, backed by sample data
-// kept in memory, so the demo on dzidziquist.com never touches Supabase.
+// kept in memory, so the demo on dzidziquist.com stores nothing.
 import { CATALOG, EMOTIONS, DEMO_USER, DEMO_PROFILE, byTmdb, norm, mediaRow, seedState } from './catalog'
 import { toLocalDateString, addDaysToDateString } from '../dates'
 
@@ -50,8 +50,6 @@ export async function deleteEntry(id) {
   await tick()
   state.entries = state.entries.filter(e => e.id !== id)
 }
-
-export function invalidateInsightsCache() {}
 
 export async function getInsights() {
   await tick()
@@ -137,15 +135,12 @@ export async function removeFromWatchlistByTmdbId(tmdbId, mediaType) {
 
 export async function getProfile() {
   await tick()
-  return {
-    id: DEMO_USER.id, email: DEMO_USER.email, username: DEMO_USER.user_metadata.username,
-    display_name: profile.display_name, bio: profile.bio, avatar_url: null, created_at: DEMO_USER.created_at,
-  }
+  return { display_name: profile.display_name, created_at: DEMO_USER.created_at }
 }
 
-export async function upsertProfile({ display_name, bio }) {
+export async function upsertProfile({ display_name }) {
   await tick()
-  profile = { display_name, bio }
+  profile = { display_name }
 }
 
 export async function getWatchStates(items) {
@@ -185,8 +180,4 @@ export async function getUserGenreAffinity() {
 
 export async function deleteAllMyData() {
   throw new Error('Deleting data is turned off in the demo.')
-}
-
-export async function deleteMyAccount() {
-  throw new Error('Deleting the account is turned off in the demo.')
 }

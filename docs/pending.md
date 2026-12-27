@@ -18,7 +18,7 @@ _Last updated: June 23, 2026_
 - App Store Review — 24-48h after submission
 
 ## Post-launch (v2.1.0)
-- Magic link / passwordless sign-in + invite flow
+- Retire Supabase once existing users have moved to the no-login version (see README)
 - Instagram story share card (react-native-view-shot → styled card → iOS share sheet)
 - Error monitoring (Sentry)
 - Analytics

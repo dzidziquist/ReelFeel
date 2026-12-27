@@ -16,6 +16,7 @@ import SwipeableRow from '../../components/SwipeableRow'
 import { FilterPanel } from '../../components/FilterSortBar'
 import CalendarHeatmap from '../../components/CalendarHeatmap'
 import PosterCard from '../../components/PosterCard'
+import { useSetup } from '../../context/SetupContext'
 import { useTheme } from '../../context/ThemeContext'
 import { displayType } from '../../lib/typography'
 import { usePersistedState } from '../../lib/usePersistedState'
@@ -136,6 +137,7 @@ function InsightsBlock({ insights, entries, showHeatmap, onToggleHeatmap, theme,
 }
 
 export default function Diary() {
+  const { version } = useSetup()
   const { theme, isDark }  = useTheme()
   const { onScroll, reset } = useTabBar()
   const router             = useRouter()
@@ -170,15 +172,11 @@ export default function Diary() {
       setEmotions(emos)
       updateWidgetEntry(data)
     } catch (err) {
-      if (err?.code === 'PGRST205' || err?.message?.includes('schema cache')) {
-        setError('Database tables not found. Run supabase/schema.sql in your Supabase SQL Editor.')
-      } else {
-        setError(err.message)
-      }
+      setError(err.message)
     }
   }, [])
 
-  useFocusEffect(useCallback(() => { reset(); load().catch(() => {}) }, [load]))
+  useFocusEffect(useCallback(() => { reset(); load().catch(() => {}) }, [load, version]))
   useEffect(() => { load().finally(() => setLoading(false)) }, [load])
 
   async function handleRefresh() { setRefreshing(true); await load(); setRefreshing(false) }

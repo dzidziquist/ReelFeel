@@ -4,12 +4,11 @@ import {
   KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator, StyleSheet,
 } from 'react-native'
 import { Link } from 'expo-router'
-import { useAuth } from '../../context/AuthContext'
+import { sendPasswordReset } from '../../lib/oldAccount'
 import { useTheme } from '../../context/ThemeContext'
 
 export default function ForgotPassword() {
-  const { resetPassword } = useAuth()
-  const { theme }         = useTheme()
+  const { theme } = useTheme()
 
   const [email, setEmail]     = useState('')
   const [error, setError]     = useState('')
@@ -22,7 +21,7 @@ export default function ForgotPassword() {
     setError('')
     setLoading(true)
     try {
-      await resetPassword(email)
+      await sendPasswordReset(email)
       setSent(true)
     } catch (err) {
       setError(err.message || 'Could not send reset email.')
@@ -65,7 +64,7 @@ export default function ForgotPassword() {
             <Text style={s.logoEmoji}>🔑</Text>
             <Text style={[s.title, { color: theme.text }]}>ReelFeel</Text>
             <View style={[s.titleUnderline, { backgroundColor: theme.red }]} />
-            <Text style={[s.subtitle, { color: theme.gold }]}>reset your password.</Text>
+            <Text style={[s.subtitle, { color: theme.gold }]}>reset your old password.</Text>
           </View>
 
           {error ? (

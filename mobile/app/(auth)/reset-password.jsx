@@ -4,13 +4,14 @@ import {
   KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator, StyleSheet,
 } from 'react-native'
 import { useRouter } from 'expo-router'
-import { useAuth } from '../../context/AuthContext'
+import { useSetup } from '../../context/SetupContext'
+import { setPassword as saveNewPassword } from '../../lib/oldAccount'
 import { useTheme } from '../../context/ThemeContext'
 
 export default function ResetPassword() {
-  const { updatePassword } = useAuth()
-  const { theme }          = useTheme()
-  const router             = useRouter()
+  const { importDiary } = useSetup()
+  const { theme }       = useTheme()
+  const router          = useRouter()
 
   const [password,  setPassword]  = useState('')
   const [confirm,   setConfirm]   = useState('')
@@ -25,11 +26,23 @@ export default function ResetPassword() {
     setError('')
     setLoading(true)
     try {
-      await updatePassword(password)
+      await saveNewPassword(password)
       setDone(true)
     } catch (err) {
       setError(err.message || 'Could not update password.')
     } finally {
+      setLoading(false)
+    }
+  }
+
+  async function handleImport() {
+    setError('')
+    setLoading(true)
+    try {
+      await importDiary()
+      router.dismissTo('/(tabs)')
+    } catch (err) {
+      setError(err.message)
       setLoading(false)
     }
   }
@@ -43,14 +56,15 @@ export default function ResetPassword() {
           <View style={[s.titleUnderline, { backgroundColor: theme.red }]} />
           <View style={[s.confirmBox, { backgroundColor: theme.bg1, borderColor: theme.gold }]}>
             <Text style={[s.confirmText, { color: theme.text }]}>
-              Password updated successfully.
+              {error || 'Password updated. One step left: copy your diary onto this phone.'}
             </Text>
           </View>
           <TouchableOpacity
-            style={[s.btn, { backgroundColor: theme.red }]}
-            onPress={() => router.replace('/(auth)/login')}
+            style={[s.btn, { backgroundColor: theme.red, opacity: loading ? 0.7 : 1 }]}
+            onPress={handleImport}
+            disabled={loading}
           >
-            <Text style={s.btnText}>Sign in</Text>
+            {loading ? <ActivityIndicator color="#fff" /> : <Text style={s.btnText}>Bring my diary over</Text>}
           </TouchableOpacity>
         </View>
       </View>

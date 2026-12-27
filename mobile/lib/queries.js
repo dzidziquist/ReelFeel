@@ -1,6 +1,8 @@
-import { supabase } from './supabase'
+// The diary, watchlist and profile, read from and written to this phone.
 import { fetchTMDBDetail, TMDB_IMG } from './tmdb'
 import { toLocalDateString, addDaysToDateString } from './dates'
+import { EMOTIONS } from '../constants/emotions'
+import { loadStore, mediaKey, mutate, newId, resetTime } from './localStore'
 
 const toURL      = p => p ? `${TMDB_IMG}/w500${p}`      : null
 const toBackdrop = p => p ? `${TMDB_IMG}/original${p}`  : null
@@ -9,129 +11,128 @@ function fmtMedia(m) {
   return { ...m, poster_url: toURL(m.poster_path), backdrop_url: toBackdrop(m.backdrop_path) }
 }
 
-// TMDB numbers films and TV shows separately, so a tmdb_id alone is ambiguous.
-// 'movie' is the legacy name for 'film' still present in older rows.
+// 'movie' is an older name for 'film'. Stored rows always say 'film'.
 const normType = t => (t === 'movie' ? 'film' : t)
-const typeVariants = t => {
-  const n = normType(t)
-  if (n === 'film') return ['film', 'movie']
-  if (n === 'tv')   return ['tv']
-  return null
-}
 
-// Key for the Map returned by getWatchStates.
-export const watchKey = item => `${normType(item.media_type)}:${item.tmdb_id}`
+// TMDB numbers films and TV shows separately, so a tmdb_id alone is ambiguous.
+// Key for the Map returned by getWatchStates, and the id of a stored title.
+export const watchKey = mediaKey
 
-function fmtEntry(e) {
+const findMedia = (store, tmdbId, mediaType) =>
+  [...store.media.values()].find(m =>
+    m.tmdb_id === Number(tmdbId) && (!mediaType || m.media_type === normType(mediaType)))
+
+const newest = (a, b) => (a < b ? 1 : a > b ? -1 : 0)
+const byDate = (a, b) => newest(a.watched_on, b.watched_on) || newest(a.created_at, b.created_at) || newest(a.id, b.id)
+
+const allEmotions = store => [...EMOTIONS, ...store.emotion.values()]
+
+function fmtEntry(store, e) {
+  const { emotion_ids, ...rest } = e
+  const emotions = allEmotions(store)
   return {
-    ...e,
-    media:    fmtMedia(e.media),
-    emotions: (e.diary_entry_emotions ?? []).map(x => x.emotions),
+    ...rest,
+    media:    fmtMedia(store.media.get(e.media_id)),
+    emotions: emotion_ids.map(id => emotions.find(x => x.id === id)).filter(Boolean),
   }
 }
 
 // ── Emotions ──────────────────────────────────────────────────
 export async function getEmotions() {
-  const { data, error } = await supabase.from('emotions').select('*').order('category').order('sort_order').order('name')
-  if (error) throw error
-  return data
+  return allEmotions(await loadStore()).sort((a, b) =>
+    a.category.localeCompare(b.category) || a.sort_order - b.sort_order || a.name.localeCompare(b.name))
+}
+
+// ── Media ─────────────────────────────────────────────────────
+// Details for a title that is about to be saved: the stored copy, or TMDB's.
+async function mediaDetails(tmdbId, mediaType) {
+  const existing = findMedia(await loadStore(), tmdbId, mediaType)
+  if (existing) return existing
+  const { cast, ...detail } = await fetchTMDBDetail(Number(tmdbId), normType(mediaType))
+  return detail
+}
+
+// Inside a mutation: the stored row for `details`, plus the write that adds it if it is new.
+function ensureMedia(store, details) {
+  const existing = findMedia(store, details.tmdb_id, details.media_type)
+  if (existing) return { media: existing, puts: [] }
+  const media = { ...details, id: mediaKey(details) }
+  return { media, puts: [['media', media.id, media]] }
+}
+
+export async function getMedia(tmdbId, mediaType) {
+  const store = await loadStore()
+  const media = findMedia(store, tmdbId, mediaType)
+  if (!media) {
+    // Not saved yet: fetch from TMDB and return without storing
+    const detail = await fetchTMDBDetail(Number(tmdbId), mediaType || 'film')
+    return { media: { ...fmtMedia(detail), id: null }, entries: [], avg_rating: null }
+  }
+  const entries = [...store.entry.values()]
+    .filter(e => e.media_id === media.id).sort(byDate).map(e => fmtEntry(store, e))
+  const avg = entries.length
+    ? entries.reduce((s, e) => s + Number(e.rating), 0) / entries.length
+    : null
+  return { media: fmtMedia(media), entries, avg_rating: avg }
 }
 
 // ── Diary ─────────────────────────────────────────────────────
 export async function getDiary() {
-  const { data, error } = await supabase
-    .from('diary_entries')
-    .select('id, watched_on, rating, review, rewatch, season_number, episode_number, created_at, media(*), diary_entry_emotions(emotions(*))')
-    .order('watched_on', { ascending: false })
-  if (error) throw error
-  return data.map(fmtEntry)
+  const store = await loadStore()
+  return [...store.entry.values()].sort(byDate).map(e => fmtEntry(store, e))
 }
 
 export async function createEntry({ tmdb_id, media_type, rating, watched_on, review, rewatch, emotion_ids = [], season_number, episode_number }) {
-  const { data: { user } } = await supabase.auth.getUser()
-  const media = await getOrCreateMedia(tmdb_id, media_type)
-  const row = { user_id: user.id, media_id: media.id, rating, watched_on, review, rewatch }
-  if (season_number)  row.season_number  = season_number
-  if (episode_number) row.episode_number = episode_number
-  const { data: entry, error } = await supabase
-    .from('diary_entries')
-    .insert(row)
-    .select().single()
-  if (error) throw error
-  if (emotion_ids.length) {
-    const { error: eErr } = await supabase
-      .from('diary_entry_emotions')
-      .insert(emotion_ids.map(id => ({ entry_id: entry.id, emotion_id: id })))
-    if (eErr) throw eErr
-  }
-  // Auto-remove from watchlist when logged (ignore error if not present)
-  await supabase.from('watchlist').delete()
-    .eq('user_id', user.id).eq('media_id', media.id)
-  invalidateInsightsCache()
-  return entry
+  const details = await mediaDetails(tmdb_id, media_type)
+  return mutate(store => {
+    const { media, puts } = ensureMedia(store, details)
+    const entry = {
+      id: newId(), media_id: media.id, watched_on, rating,
+      review: review || '', rewatch: !!rewatch,
+      season_number: season_number || null, episode_number: episode_number || null,
+      created_at: new Date().toISOString(), emotion_ids: [...emotion_ids],
+    }
+    // Logging a title takes it off the watchlist
+    const dels = [...store.watchlist.values()]
+      .filter(w => w.media_id === media.id).map(w => ['watchlist', w.id])
+    return { puts: [...puts, ['entry', entry.id, entry]], dels, result: entry }
+  })
 }
 
 export async function updateEntry(id, { rating, watched_on, review, rewatch, emotion_ids = [], season_number, episode_number }) {
-  const updates = { rating, watched_on, review, rewatch, season_number: season_number || null, episode_number: episode_number || null }
-  const { error } = await supabase
-    .from('diary_entries').update(updates).eq('id', id)
-  if (error) throw error
-  invalidateInsightsCache()
-  const { error: dErr } = await supabase.from('diary_entry_emotions').delete().eq('entry_id', id)
-  if (dErr) throw dErr
-  if (emotion_ids.length) {
-    const { error: iErr } = await supabase.from('diary_entry_emotions')
-      .insert(emotion_ids.map(eid => ({ entry_id: id, emotion_id: eid })))
-    if (iErr) throw iErr
-  }
+  return mutate(store => {
+    const entry = store.entry.get(id)
+    if (!entry) throw new Error('This entry no longer exists.')
+    return { puts: [['entry', entry.id, {
+      ...entry, rating, watched_on, review: review || '', rewatch: !!rewatch, emotion_ids: [...emotion_ids],
+      season_number: season_number || null, episode_number: episode_number || null,
+    }]] }
+  })
 }
 
 export async function deleteEntry(id) {
-  const { error } = await supabase.from('diary_entries').delete().eq('id', id)
-  if (error) throw error
-  invalidateInsightsCache()
+  return mutate(() => ({ dels: [['entry', id]] }))
 }
 
 // ── Insights ──────────────────────────────────────────────────
-let _insightsCache = null
-let _insightsCacheAt = 0
-let _insightsCacheUser = null
-const INSIGHTS_TTL = 5 * 60 * 1000
-
-export function invalidateInsightsCache() { _insightsCache = null; _insightsCacheUser = null }
-
 export async function getInsights() {
-  // getSession is local (no network), so a cache hit stays instant
-  const { data: { session } } = await supabase.auth.getSession()
-  if (_insightsCache && _insightsCacheUser === session?.user?.id && Date.now() - _insightsCacheAt < INSIGHTS_TTL) return _insightsCache
-  const { data: { user } } = await supabase.auth.getUser()
-
-  const { data: entries, error } = await supabase
-    .from('diary_entries')
-    .select('rating, watched_on, media(media_type, runtime), diary_entry_emotions(emotion_id, emotions(name, icon))')
-    .eq('user_id', user.id)
-  if (error) throw error
-
-  const now    = new Date()
-  const month  = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  const store   = await loadStore()
+  const entries = [...store.entry.values()].map(e => fmtEntry(store, e))
+  const now     = new Date()
+  const month   = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
 
   let totalMovies = 0, totalTV = 0, ratingSum = 0, ratingCount = 0
   let thisMonth = 0, totalRuntime = 0
   const emotionCount = {}
 
   for (const e of entries) {
-    const type = e.media?.media_type
-    if (type === 'film' || type === 'movie') totalMovies++
-    else if (type === 'tv') totalTV++
-
+    if (e.media.media_type === 'film') totalMovies++
+    else totalTV++
     if (e.rating) { ratingSum += Number(e.rating); ratingCount++ }
-    if (e.watched_on?.startsWith(month)) thisMonth++
-    if (e.media?.runtime) totalRuntime += e.media.runtime
-
-    for (const de of (e.diary_entry_emotions ?? [])) {
-      const em = de.emotions
-      if (!em) continue
-      if (!emotionCount[em.name]) emotionCount[em.name] = { count: 0, name: em.name, icon: em.icon }
+    if (e.watched_on.startsWith(month)) thisMonth++
+    totalRuntime += e.media.runtime || 0
+    for (const em of e.emotions) {
+      emotionCount[em.name] ??= { count: 0, name: em.name, icon: em.icon }
       emotionCount[em.name].count++
     }
   }
@@ -156,11 +157,8 @@ export async function getInsights() {
     }
   }
 
-  const sortedEmotions = Object.values(emotionCount).sort((a, b) => b.count - a.count)
-  const topEmotion  = sortedEmotions[0] ?? null
-  const topEmotions = sortedEmotions.slice(0, 3)
-
-  const result = {
+  const topEmotions = Object.values(emotionCount).sort((a, b) => b.count - a.count).slice(0, 3)
+  return {
     totalMovies,
     totalTV,
     totalEntries: entries.length,
@@ -168,170 +166,65 @@ export async function getInsights() {
     thisMonth,
     totalRuntime,
     streak,
-    topEmotion,
+    topEmotion:   topEmotions[0] ?? null,
     topEmotions,
   }
-  _insightsCache = result
-  _insightsCacheAt = Date.now()
-  _insightsCacheUser = user.id
-  return result
 }
 
 // ── Library ───────────────────────────────────────────────────
 export async function getLibrary(type) {
-  const { data: rows, error } = await supabase.from('diary_entries').select('media_id')
-  if (error) throw error
-  const ids = [...new Set(rows.map(r => r.media_id))]
-  if (!ids.length) return []
-  let q = supabase.from('media').select('*').in('id', ids)
-  if (type) q = q.eq('media_type', type)
-  const { data, error: e2 } = await q
-  if (e2) throw e2
-  return data.map(fmtMedia)
-}
-
-// ── Media (detail) ────────────────────────────────────────────
-export async function getOrCreateMedia(tmdbId, mediaType) {
-  const { data: existing } = await supabase
-    .from('media').select('*')
-    .eq('tmdb_id', tmdbId).eq('media_type', mediaType).maybeSingle()
-  if (existing) return existing
-
-  // New titles are created server-side from TMDB data (supabase/functions/ensure-media),
-  // so no client can write what a shared catalogue row says.
-  const { data, error } = await supabase.functions.invoke('ensure-media', {
-    body: { tmdb_id: tmdbId, media_type: mediaType },
-  })
-  if (error) {
-    const body = await error.context?.json?.().catch(() => null)
-    throw new Error(body?.error ?? error.message)
-  }
-  return data
-}
-
-export async function getMedia(tmdbId, mediaType) {
-  const { data: { user } } = await supabase.auth.getUser()
-
-  // Try to find media in DB first (scoped to the type when known)
-  let q = supabase.from('media').select('*').eq('tmdb_id', Number(tmdbId))
-  const variants = typeVariants(mediaType)
-  if (variants) q = q.in('media_type', variants)
-  const { data: rows } = await q.order('id')
-  // Legacy 'movie' and 'film' rows can coexist for one title; read entries from both
-  const media      = rows?.[0] ?? null
-  const sameTitle  = (rows ?? []).filter(r => media && normType(r.media_type) === normType(media.media_type))
-
-  let mediaRow
-  if (media) {
-    mediaRow = fmtMedia(media)
-  } else {
-    // Not in DB yet — fetch from TMDB directly and return without storing
-    const detail = await fetchTMDBDetail(Number(tmdbId), mediaType || 'film')
-    mediaRow = {
-      ...detail,
-      id:           null,
-      poster_url:   toURL(detail.poster_path),
-      backdrop_url: toBackdrop(detail.backdrop_path),
-    }
-    return { media: mediaRow, entries: [], avg_rating: null }
-  }
-
-  const { data: entries, error: eErr } = await supabase
-    .from('diary_entries')
-    .select('id, watched_on, rating, review, rewatch, season_number, episode_number, created_at, diary_entry_emotions(emotions(*))')
-    .eq('user_id', user.id).in('media_id', sameTitle.map(r => r.id))
-    .order('watched_on', { ascending: false })
-  if (eErr) throw eErr
-
-  const mappedEntries = entries.map(e => ({
-    ...e,
-    media:    mediaRow,  // inject from outer scope — EntryCard requires it
-    emotions: (e.diary_entry_emotions ?? []).map(x => x.emotions),
-  }))
-  const avg = entries.length
-    ? entries.reduce((s, e) => s + Number(e.rating), 0) / entries.length
-    : null
-
-  return { media: mediaRow, entries: mappedEntries, avg_rating: avg }
+  const store = await loadStore()
+  const ids = new Set([...store.entry.values()].map(e => e.media_id))
+  return [...ids].map(id => store.media.get(id))
+    .filter(m => !type || m.media_type === normType(type))
+    .map(fmtMedia)
 }
 
 // ── Watchlist ─────────────────────────────────────────────────
 export async function getWatchlist() {
-  const { data, error } = await supabase
-    .from('watchlist')
-    .select('id, added_at, media(*)')
-    .order('added_at', { ascending: false })
-  if (error) throw error
-  return data.map(row => ({ ...row, media: fmtMedia(row.media) }))
+  const store = await loadStore()
+  return [...store.watchlist.values()]
+    .sort((a, b) => newest(a.added_at, b.added_at) || newest(a.id, b.id))
+    .map(w => ({ id: w.id, added_at: w.added_at, media: fmtMedia(store.media.get(w.media_id)) }))
 }
 
 export async function addToWatchlist(tmdbId, mediaType) {
-  const { data: { user } } = await supabase.auth.getUser()
-  const media = await getOrCreateMedia(tmdbId, mediaType)
-  const { error } = await supabase
-    .from('watchlist')
-    .insert({ user_id: user.id, media_id: media.id })
-  // Ignore duplicate error (already in watchlist)
-  if (error && error.code !== '23505') throw error
+  const details = await mediaDetails(tmdbId, mediaType)
+  return mutate(store => {
+    const { media, puts } = ensureMedia(store, details)
+    if ([...store.watchlist.values()].some(w => w.media_id === media.id)) return {}
+    // One row per title, so adding it on two devices is still one row
+    const row = { id: media.id, media_id: media.id, added_at: new Date().toISOString() }
+    return { puts: [...puts, ['watchlist', row.id, row]] }
+  })
 }
 
 export async function removeFromWatchlist(mediaId) {
-  const { data: { user } } = await supabase.auth.getUser()
-  const { error } = await supabase
-    .from('watchlist').delete()
-    .eq('user_id', user.id).eq('media_id', mediaId)
-  if (error) throw error
+  return mutate(store => ({
+    dels: [...store.watchlist.values()].filter(w => w.media_id === mediaId).map(w => ['watchlist', w.id]),
+  }))
 }
 
 export async function isInWatchlist(mediaId) {
   if (!mediaId) return false
-  const { count, error } = await supabase
-    .from('watchlist').select('id', { count: 'exact', head: true })
-    .eq('media_id', mediaId)
-  if (error) return false
-  return (count ?? 0) > 0
+  return [...(await loadStore()).watchlist.values()].some(w => w.media_id === mediaId)
 }
 
-// Remove by tmdb_id (convenience — when we only have tmdb_id, not DB media_id)
 export async function removeFromWatchlistByTmdbId(tmdbId, mediaType) {
-  const { data: { user } } = await supabase.auth.getUser()
-  const { data: rows, error } = await supabase
-    .from('media').select('id').eq('tmdb_id', tmdbId).in('media_type', typeVariants(mediaType) ?? ['film', 'movie', 'tv'])
-  if (error) throw error
-  if (!rows?.length) return
-  const { error: dErr } = await supabase
-    .from('watchlist').delete()
-    .eq('user_id', user.id).in('media_id', rows.map(r => r.id))
-  if (dErr) throw dErr
+  const media = findMedia(await loadStore(), tmdbId, mediaType)
+  if (media) await removeFromWatchlist(media.id)
 }
 
 // ── Profile ───────────────────────────────────────────────────
 export async function getProfile() {
-  const { data: { user } } = await supabase.auth.getUser()
-  const { data, error } = await supabase
-    .from('profiles').select('*').eq('id', user.id).maybeSingle()
-  if (error) throw error
-  // Return profile merged with auth user metadata
-  return {
-    id:           user.id,
-    email:        user.email,
-    username:     data?.username || user.user_metadata?.username || '',
-    display_name: data?.display_name || '',
-    bio:          data?.bio || '',
-    avatar_url:   data?.avatar_url || null,
-    created_at:   user.created_at,
-  }
+  const profile = (await loadStore()).profile.get('me')
+  return { display_name: profile?.display_name ?? '', created_at: profile?.created_at ?? null }
 }
 
-export async function upsertProfile({ display_name, bio }) {
-  const { data: { user } } = await supabase.auth.getUser()
-  const { error } = await supabase.from('profiles').upsert({
-    id: user.id,
-    display_name,
-    bio,
-    updated_at: new Date().toISOString(),
-  }, { onConflict: 'id' })
-  if (error) throw error
+export async function upsertProfile({ display_name }) {
+  return mutate(store => ({
+    puts: [['profile', 'me', { created_at: new Date().toISOString(), ...store.profile.get('me'), display_name }]],
+  }))
 }
 
 // ── Watch States (batch, for home feed badges) ────────────────
@@ -341,60 +234,28 @@ export async function upsertProfile({ display_name, bio }) {
  * Used by the Home screen to decorate poster cards.
  */
 export async function getWatchStates(items) {
+  const store  = await loadStore()
+  const wanted = new Set((items ?? []).map(watchKey))
+  const saved  = new Set([...store.watchlist.values()].map(w => w.media_id))
+  const byMedia = new Map()
+  for (const e of store.entry.values()) {
+    if (!byMedia.has(e.media_id)) byMedia.set(e.media_id, [])
+    byMedia.get(e.media_id).push(e)
+  }
+
   const result = new Map()
-  const tmdbIds = [...new Set((items ?? []).map(i => i.tmdb_id))]
-  if (!tmdbIds.length) return result
-
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return result
-
-  // Get all media IDs for these tmdb_ids
-  const { data: mediaRows } = await supabase
-    .from('media').select('id, tmdb_id, media_type').in('tmdb_id', tmdbIds)
-  if (!mediaRows?.length) return result
-
-  const mediaIds = mediaRows.map(m => m.id)
-
-  // Get diary entries for these media
-  const { data: diaryRows } = await supabase
-    .from('diary_entries').select('media_id, rating')
-    .eq('user_id', user.id).in('media_id', mediaIds)
-
-  // Get watchlist entries for these media
-  const { data: wlRows } = await supabase
-    .from('watchlist').select('media_id')
-    .eq('user_id', user.id).in('media_id', mediaIds)
-
-  const watchlistSet = new Set((wlRows ?? []).map(r => r.media_id))
-
-  // Build per-tmdb_id aggregates
-  const diaryByMedia = new Map()
-  for (const row of (diaryRows ?? [])) {
-    if (!diaryByMedia.has(row.media_id)) diaryByMedia.set(row.media_id, [])
-    diaryByMedia.get(row.media_id).push(row)
-  }
-
-  // Group legacy 'movie' + 'film' rows of the same title under one key
-  const byKey = new Map()
-  for (const m of mediaRows) {
-    const key = watchKey(m)
-    if (!byKey.has(key)) byKey.set(key, { entries: [], inWatchlist: false })
-    const agg = byKey.get(key)
-    agg.entries.push(...(diaryByMedia.get(m.id) ?? []))
-    if (watchlistSet.has(m.id)) agg.inWatchlist = true
-  }
-
-  for (const [key, { entries, inWatchlist }] of byKey) {
+  for (const m of store.media.values()) {
+    if (!wanted.has(watchKey(m))) continue
+    const entries = byMedia.get(m.id) ?? []
     const ratings = entries.map(e => Number(e.rating)).filter(Boolean)
-    const avgRating = ratings.length ? ratings.reduce((a, b) => a + b, 0) / ratings.length : null
-    result.set(key, {
+    const avg = ratings.length ? ratings.reduce((a, b) => a + b, 0) / ratings.length : null
+    result.set(watchKey(m), {
       watched:     entries.length > 0,
-      liked:       avgRating != null && avgRating >= 4,
+      liked:       avg != null && avg >= 4,
       rated:       ratings.length > 0,
-      inWatchlist,
+      inWatchlist: saved.has(m.id),
     })
   }
-
   return result
 }
 
@@ -407,48 +268,31 @@ export async function getWatchStates(items) {
  * Watchlist items fill remaining slots scored by their own recency.
  */
 export async function getRecommendationSeeds() {
-  const { data: { user } } = await supabase.auth.getUser()
-
-  const [{ data: entries }, { data: wl }] = await Promise.all([
-    supabase.from('diary_entries')
-      .select('rating, watched_on, media(tmdb_id, media_type, title), diary_entry_emotions(id)')
-      .eq('user_id', user.id)
-      .gte('rating', 3.5)
-      .order('rating', { ascending: false })
-      .limit(30),
-    supabase.from('watchlist')
-      .select('added_at, media(tmdb_id, media_type, title)')
-      .eq('user_id', user.id)
-      .order('added_at', { ascending: false })
-      .limit(10),
-  ])
+  const entries = await topRated()
+  const wl      = (await getWatchlist()).slice(0, 10)
 
   const today = new Date()
   const seen  = new Set()
   const films = []
   const shows = []
 
-  for (const row of (entries ?? [])) {
+  for (const row of entries) {
     const m = row.media
-    if (!m || seen.has(m.tmdb_id)) continue
-    const daysSince    = row.watched_on
-      ? Math.max(0, (today - new Date(row.watched_on)) / 86400000)
-      : 365
+    if (seen.has(watchKey(m))) continue
+    const daysSince    = Math.max(0, (today - new Date(row.watched_on)) / 86400000)
     const recency      = 1 / (1 + daysSince / 180)
-    const emotionBoost = (row.diary_entry_emotions?.length ?? 0) > 0 ? 1.1 : 1.0
-    const score        = (Number(row.rating) / 5) * recency * emotionBoost
+    const emotionBoost = row.emotions.length > 0 ? 1.1 : 1.0
     const seed = {
       tmdb_id:    m.tmdb_id,
       media_type: m.media_type,
       title:      m.title,
       rating:     Number(row.rating),
       tier:       'entry',
-      score,
+      score:      (Number(row.rating) / 5) * recency * emotionBoost,
     }
-    seen.add(m.tmdb_id)
-    const isFilm = m.media_type === 'film' || m.media_type === 'movie'
-    if (isFilm) films.push(seed)
-    else        shows.push(seed)
+    seen.add(watchKey(m))
+    if (m.media_type === 'film') films.push(seed)
+    else                         shows.push(seed)
   }
 
   films.sort((a, b) => b.score - a.score)
@@ -467,13 +311,11 @@ export async function getRecommendationSeeds() {
 
   // Watchlist fills any remaining slots with recency-weighted scores
   const wlSeeds = []
-  for (const row of (wl ?? [])) {
+  for (const row of wl) {
     if (entrySeeds.length + wlSeeds.length >= 6) break
     const m = row.media
-    if (!m || seen.has(m.tmdb_id)) continue
-    const daysSince = row.added_at
-      ? Math.max(0, (today - new Date(row.added_at)) / 86400000)
-      : 90
+    if (seen.has(watchKey(m))) continue
+    const daysSince = Math.max(0, (today - new Date(row.added_at)) / 86400000)
     wlSeeds.push({
       tmdb_id:    m.tmdb_id,
       media_type: m.media_type,
@@ -482,10 +324,18 @@ export async function getRecommendationSeeds() {
       tier:       'watchlist',
       score:      0.25 * (1 / (1 + daysSince / 60)),
     })
-    seen.add(m.tmdb_id)
+    seen.add(watchKey(m))
   }
 
   return [...entrySeeds, ...wlSeeds].slice(0, 6)
+}
+
+// The 30 best-rated entries the user liked (3.5 stars and up).
+async function topRated() {
+  return (await getDiary())
+    .filter(e => Number(e.rating) >= 3.5)
+    .sort((a, b) => Number(b.rating) - Number(a.rating))
+    .slice(0, 30)
 }
 
 /**
@@ -493,18 +343,10 @@ export async function getRecommendationSeeds() {
  * so a genre from a 5★ entry contributes more than one from a 3.5★ entry.
  */
 export async function getUserGenreAffinity() {
-  const { data: { user } } = await supabase.auth.getUser()
-  const { data: entries } = await supabase.from('diary_entries')
-    .select('rating, media(genres)')
-    .eq('user_id', user.id)
-    .gte('rating', 3.5)
-    .limit(30)
-  if (!entries?.length) return []
   const tally = {}
-  for (const e of entries) {
-    const weight = Number(e.rating) / 5
-    for (const genre of (e.media?.genres ?? [])) {
-      tally[genre] = (tally[genre] ?? 0) + weight
+  for (const e of await topRated()) {
+    for (const genre of (e.media.genres ?? [])) {
+      tally[genre] = (tally[genre] ?? 0) + Number(e.rating) / 5
     }
   }
   return Object.entries(tally)
@@ -513,28 +355,20 @@ export async function getUserGenreAffinity() {
     .map(([g]) => g)
 }
 
-// ── Account deletion ──────────────────────────────────────────
+// ── Delete everything ─────────────────────────────────────────
 export async function deleteAllMyData() {
-  const { data: { user } } = await supabase.auth.getUser()
-  const uid = user.id
-
-  // Delete in dependency order
-  const entries = await supabase.from('diary_entries').select('id').eq('user_id', uid)
-  if (entries.error) throw entries.error
-  if (entries.data?.length) {
-    const { error } = await supabase.from('diary_entry_emotions')
-      .delete().in('entry_id', entries.data.map(e => e.id))
-    if (error) throw error
-  }
-  const { error: dErr } = await supabase.from('diary_entries').delete().eq('user_id', uid)
-  if (dErr) throw dErr
-  const { error: wErr } = await supabase.from('watchlist').delete().eq('user_id', uid)
-  if (wErr) throw wErr
-  invalidateInsightsCache()
-}
-
-export async function deleteMyAccount() {
-  const { error } = await supabase.rpc('delete_my_account')
-  if (error) throw error
-  await supabase.auth.signOut()
+  return mutate(store => {
+    const at = resetTime(store)
+    const ids = kind => [...store[kind].keys()]
+    return {
+      raw: true,
+      dels: ['entry', 'watchlist', 'media'].flatMap(kind => ids(kind).map(id => [kind, id])),
+      puts: [
+        // Also covers rows on other devices that have not reached this phone yet
+        ['deleted', 'all', at],
+        ...['entry', 'watchlist'].flatMap(kind => ids(kind).map(id => ['deleted', `${kind}:${id}`, at])),
+        ['meta', 'clear_icloud', true],
+      ],
+    }
+  })
 }

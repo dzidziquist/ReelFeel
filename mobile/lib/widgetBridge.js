@@ -5,10 +5,11 @@ const { WidgetDataBridge } = NativeModules
 const EMPTY = { lastEntry: null, watchlist: [], stats: null, recentEntries: [] }
 let cached = EMPTY
 
-function mapEntry(e) {
+// The widget only accepts whole numbers as ids, so rows are numbered by position.
+function mapEntry(e, i = 0) {
   if (!e) return null
   return {
-    id: e.id,
+    id: i,
     title: e.media?.title ?? '',
     mediaType: e.media?.media_type ?? 'film',
     rating: e.rating ?? 0,
@@ -17,9 +18,9 @@ function mapEntry(e) {
   }
 }
 
-function mapWatchlistItem(item) {
+function mapWatchlistItem(item, i) {
   return {
-    id: item.id,
+    id: i,
     title: item.media?.title ?? '',
     mediaType: item.media?.media_type ?? 'film',
     posterURL: item.media?.poster_url ?? null,
@@ -47,19 +48,13 @@ export function updateWidgetEntry(entries = []) {
   cached = {
     ...cached,
     lastEntry: mapEntry(entries[0] ?? null),
-    recentEntries: entries.slice(0, 6).map(mapEntry).filter(Boolean),
+    recentEntries: entries.slice(0, 6).map((e, i) => mapEntry(e, i)).filter(Boolean),
   }
   flush()
 }
 
 export function updateWidgetWatchlist(watchlist = []) {
   cached = { ...cached, watchlist: watchlist.slice(0, 4).map(mapWatchlistItem) }
-  flush()
-}
-
-// Wipe the widget (e.g. on sign-out) so it never shows a previous user's data.
-export function clearWidget() {
-  cached = EMPTY
   flush()
 }
 

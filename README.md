@@ -23,15 +23,8 @@ A personal movie and TV diary. Log what you watch, rate it, tag how it made you 
 ```
 ReelFeel/
 ├── mobile/          # Expo React Native app  ← main client
-├── frontend/        # React + Vite web app
-├── apps/            # Django REST API
-│   ├── accounts/    # Auth, profiles, follow system
-│   ├── diary/       # Diary entry CRUD
-│   ├── media/       # TMDB cache + media management
-│   └── emotions/    # Emotion definitions
-├── config/          # Django settings
-├── supabase/        # schema.sql — Supabase tables, RLS policies, triggers
-└── requirements.txt
+├── frontend/        # React + Vite website (reelfeel.me)
+└── supabase/        # Old accounts, kept until everyone has moved (see below)
 ```
 
 ---
@@ -42,8 +35,8 @@ ReelFeel/
 
 | Layer | Technology |
 |---|---|
-| Framework | React Native 0.81 + Expo 54 (Router v6) |
-| Auth & database | Supabase (PostgreSQL + Row Level Security) |
+| Framework | React Native 0.85 + Expo 56 (Expo Router) |
+| Storage | SQLite on the phone (`expo-sqlite`), synced through the user's own iCloud; no login |
 | Movie data | TMDB API |
 | Styling | React Native StyleSheet (sketch/paint aesthetic) |
 
@@ -52,25 +45,29 @@ ReelFeel/
 ```
 mobile/
 ├── app/
-│   ├── (auth)/      # Login, register, forgot-password
+│   ├── (auth)/      # Welcome, and sign-in to bring over an old diary
 │   ├── (tabs)/      # Home, diary, search, library, watchlist, profile
 │   ├── log.jsx      # Create / edit diary entry
 │   └── media/[tmdbId].jsx   # Film & TV detail page
 ├── components/      # PosterCard, EntryCard, EmotionPicker, StarRating,
 │                    # StreamingProviders, ActionSheet, FilterSortBar,
 │                    # CalendarHeatmap, TVEpisodeBrowser, SwipeableRow
-├── context/         # AuthContext, ThemeContext
+├── context/         # SetupContext, ThemeContext, TabBarContext
 └── lib/
-    ├── supabase.js  # Supabase client (SecureStore token adapter)
-    ├── tmdb.js      # TMDB API wrapper
-    └── queries.js   # All Supabase queries
+    ├── localStore.js  # The SQLite file everything is saved in
+    ├── icloudSync.js  # Keeps devices on the same iCloud matched
+    ├── syncMerge.js   # Decides which edit or deletion wins
+    ├── queries.js     # Reads and writes the diary, watchlist and profile
+    ├── oldAccount.js  # One-time import from an old Supabase account
+    ├── supabase.js    # Supabase client, used only by oldAccount.js
+    └── tmdb.js        # TMDB API wrapper
 ```
 
 ### Prerequisites
 
 - Node.js ≥ 18
-- [Expo Go](https://expo.dev/go) on your iOS or Android device
-- A free [Supabase](https://supabase.com) project
+- The Supabase project URL and key (only used to import old diaries)
+- An iOS or Android device or simulator with a development build
 - A free [TMDB API key](https://developer.themoviedb.org)
 
 ### Setup
@@ -89,27 +86,19 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
 EXPO_PUBLIC_TMDB_API_KEY=your-tmdb-key
 ```
 
-Run the Supabase schema:
-
-```bash
-# In the Supabase dashboard → SQL editor, paste and run:
-supabase/schema.sql
-```
-
-### Run
+### Run and test
 
 ```bash
 cd mobile
-npx expo start
+npx expo run:ios     # or run:android
+npm test             # storage, iCloud sync and old-account import (needs Node 22.15+)
 ```
-
-Scan the QR code with Expo Go (iOS camera app or Expo Go on Android). Press `i` for iOS Simulator or `a` for Android Emulator.
 
 ---
 
-## Web frontend
+## Website
 
-React 19 + Vite 8 + Tailwind CSS 4. Connects to the Django API.
+React 19 + Vite 8 + Tailwind CSS 4. Landing page, privacy policy, changelog and film link previews. Deployed to Vercel.
 
 ```bash
 cd frontend
@@ -119,42 +108,32 @@ npm run dev
 
 ---
 
-## Backend API
+## Where data lives
 
-Django 4.2 + Django REST Framework. Uses SQLite locally; set `DATABASE_URL` for PostgreSQL in production.
+The diary, watchlist and profile are saved in one SQLite file on the phone. There is no account and no server of ours.
 
-```bash
-pip install -r requirements.txt
-python manage.py migrate
-python manage.py runserver
-```
+### iCloud sync (iPhone)
 
-**Environment variables:**
+Each device writes its whole diary to its own file in the app's hidden iCloud folder, reads every other device's file, and merges them. The latest edit wins, and deletions are recorded so they carry over. It syncs on launch, on returning to the app, and 2 seconds after a change. It needs iCloud Drive to be on; without it the app works on that phone alone.
 
-| Variable | Description |
-|---|---|
-| `SECRET_KEY` | Django secret key |
-| `DATABASE_URL` | PostgreSQL URL (defaults to SQLite) |
-| `TMDB_API_KEY` | TMDB API key |
-| `DEBUG` | `True` for local dev |
+**One-time Apple setup**, before the first build with sync:
 
----
+1. developer.apple.com → Identifiers → **+** → iCloud Containers → `iCloud.com.reelfeel.app`
+2. Identifiers → `com.reelfeel.app` → tick **iCloud** → Configure → pick that container → Save
+3. Refresh the signing profile: run `npx eas-cli build -p ios --profile production` once and sign in to Apple when asked. The GitHub workflows cannot do this step.
 
-## Database (Supabase)
+### Old accounts
 
-| Table | Purpose |
-|---|---|
-| `media` | TMDB metadata cache (title, genres, runtime, poster/backdrop paths, ratings) |
-| `diary_entries` | User watch logs (rating, date, review, rewatch, season/episode) |
-| `diary_entry_emotions` | Many-to-many: entries ↔ emotions |
-| `emotions` | 35 pre-seeded emotions with icon, colour, category |
-| `profiles` | Display name, bio, avatar |
-| `watchlist` | Saved titles per user |
+Up to version 2.0, diaries were stored in Supabase behind a login. From 2.1, the app copies an old account's diary onto the phone the first time it opens. People who were signed out can sign in once to do the same.
 
-All tables are protected by Row Level Security — users can only read and write their own data.
+**Keep the Supabase project running until everyone has moved.** That includes the `ensure-media` function, which older app versions need. After that, delete:
+
+- the Supabase project and `supabase/`
+- `mobile/lib/oldAccount.js`, `mobile/lib/supabase.js` and `mobile/app/(auth)/`, along with their uses in `SetupContext.jsx`, `_layout.jsx` and `profile.jsx`
+- the `EXPO_PUBLIC_SUPABASE_*` variables
 
 ---
 
 ## Deployment
 
-The Django backend deploys to **Vercel** via `Procfile` + `vercel.json`. The mobile app builds with **EAS Build** (`eas.json`).
+The website deploys to **Vercel**. The mobile app builds with **EAS Build** (`eas.json`).

@@ -1,17 +1,18 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import {
   View, Text, Image, ScrollView, TouchableOpacity, ActivityIndicator,
   Alert, TextInput, Modal, RefreshControl, StyleSheet, Switch, Linking,
 } from 'react-native'
 import { useRouter, useFocusEffect } from 'expo-router'
 import { Ionicons } from '@expo/vector-icons'
-import { getProfile, upsertProfile, getInsights, deleteAllMyData, deleteMyAccount } from '../../lib/queries'
+import { getProfile, upsertProfile, getInsights, deleteAllMyData } from '../../lib/queries'
+import { getSyncState, syncNow, syncSupported, watchSyncState } from '../../lib/icloudSync'
 import { webDemo } from '../../lib/webDemo/flag'
 import { updateWidgetStats, updateWidgetEntry, updateWidgetWatchlist } from '../../lib/widgetBridge'
 import { DEMO_MODE } from '../../constants/demo'
 import { DEMO_PROFILE, DEMO_INSIGHTS } from '../../lib/demoData'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { useAuth } from '../../context/AuthContext'
+import { useSetup } from '../../context/SetupContext'
 import { useTheme } from '../../context/ThemeContext'
 import { displayType } from '../../lib/typography'
 import { useTabBar } from '../../context/TabBarContext'
@@ -40,12 +41,12 @@ function Avatar({ name, size = 64, theme }) {
 }
 
 function EditModal({ visible, profile, onSave, onCancel, theme = {} }) {
-  const [displayName, setDisplayName] = useState(profile?.display_name || profile?.username || '')
+  const [displayName, setDisplayName] = useState(profile?.display_name || '')
   const [saving,      setSaving]      = useState(false)
 
   useEffect(() => {
     if (visible) {
-      setDisplayName(profile?.display_name || profile?.username || '')
+      setDisplayName(profile?.display_name || '')
     }
   }, [visible, profile])
 
@@ -110,8 +111,37 @@ const BRIGHTNESS_MODES = [
   { key: 'dark',   label: 'Dark',   icon: 'moon-outline' },
 ]
 
+function syncSummary({ status, error, lastSyncedAt }) {
+  if (status === 'off')     return 'Off. Turn on iCloud Drive in iPhone Settings to sync'
+  if (status === 'error')   return `Not synced: ${error}`
+  if (status === 'syncing' && !lastSyncedAt) return 'Syncing…'
+  if (!lastSyncedAt)        return 'Waiting to sync'
+  return `On. Synced ${new Date(lastSyncedAt).toLocaleTimeString('default', { hour: 'numeric', minute: '2-digit' })}`
+}
+
+function SyncRow({ theme }) {
+  const sync = useSyncExternalStore(watchSyncState, getSyncState, getSyncState)
+  return (
+    <View style={[s.section, { backgroundColor: theme.bg1, borderColor: theme.text }]}>
+      <Text style={[s.sectionLabel, { color: theme.textMut }]}>ICLOUD</Text>
+      <TouchableOpacity style={s.linkRow} onPress={syncNow} accessibilityRole="button" accessibilityHint="Syncs now">
+        <View style={[s.linkIconWrap, { backgroundColor: theme.bg2 }]}>
+          <Ionicons name={sync.status === 'off' || sync.status === 'error' ? 'cloud-offline-outline' : 'cloud-outline'} size={19} color={theme.gold} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={[s.linkText, { color: theme.text }]}>Sync Across My Devices</Text>
+          <Text style={[s.linkDesc, { color: theme.textMut }]}>{syncSummary(sync)}</Text>
+        </View>
+        {sync.status === 'syncing'
+          ? <ActivityIndicator size="small" color={theme.textMut} />
+          : <Ionicons name="refresh" size={16} color={theme.textMut} />}
+      </TouchableOpacity>
+    </View>
+  )
+}
+
 export default function Profile() {
-  const { logout } = useAuth()
+  const { account, version, importDiary, deleteOldAccount } = useSetup()
   const router     = useRouter()
   const { theme, isDark, mode, setMode, navbarShowLabels, setNavbarShowLabels, uiStyle, setUiStyle } = useTheme()
   const { onScroll, reset } = useTabBar()
@@ -124,6 +154,7 @@ export default function Profile() {
   const [editOpen,   setEditOpen]   = useState(false)
   const [aboutOpen,  setAboutOpen]  = useState(false)
   const [error,      setError]      = useState('')
+  const [accountBusy, setAccountBusy] = useState(false)
 
   const load = useCallback(async () => {
     setError('')
@@ -135,14 +166,15 @@ export default function Profile() {
     } catch (err) { setError(err.message) }
   }, [])
 
-  useFocusEffect(useCallback(() => { reset() }, []))
-  useEffect(() => { load().finally(() => setLoading(false)) }, [load])
+  useFocusEffect(useCallback(() => { reset(); load().finally(() => setLoading(false)) }, [load, version]))
 
   async function handleRefresh() { setRefreshing(true); await load(); setRefreshing(false) }
   function handleEditSave(updates) { setProfile(prev => ({ ...prev, ...updates })); setEditOpen(false) }
 
   function confirmDeleteData() {
-    Alert.alert('Delete All My Data?', 'This will permanently delete all your diary entries and watchlist. Your account will remain active.', [
+    const where = syncSupported ? 'this phone, your iCloud and your other devices' : 'this phone'
+    Alert.alert('Delete All My Data?', `This will permanently delete all your diary entries and watchlist from ${where}.${
+      account ? ' The copy in your old online account is separate: use Delete Old Account for that.' : ''}`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete Data', style: 'destructive', onPress: async () => {
         try {
@@ -158,20 +190,27 @@ export default function Profile() {
     ])
   }
 
+  async function bringOverDiary() {
+    if (!account) { router.push('/(auth)/login'); return }
+    try {
+      const { added } = await importDiary()
+      await load()
+      Alert.alert('Done', `${added} diary ${added === 1 ? 'entry' : 'entries'} copied to this phone.`)
+    } catch (err) { Alert.alert('Your diary has not moved yet', err.message) }
+  }
+
   function confirmDeleteAccount() {
-    Alert.alert('Delete Account?', 'This will permanently delete your account and ALL data. This cannot be undone.', [
+    Alert.alert('Delete Old Account?', 'Your old account and its online copy of your diary will be permanently deleted. Your diary on this phone stays.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Continue', style: 'destructive', onPress: () => {
-        Alert.alert('Are you absolutely sure?', 'This action is irreversible.', [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Delete Forever', style: 'destructive', onPress: async () => {
-            // Never fall back to a partial delete: the account would survive
-            // while the user is told it is gone.
-            try { await deleteMyAccount() } catch (err) {
-              Alert.alert('Could not delete account', `${err.message}\n\nNothing was deleted. Please try again.`)
-            }
-          }},
-        ])
+      { text: 'Delete Forever', style: 'destructive', onPress: async () => {
+        setAccountBusy(true)
+        try {
+          await deleteOldAccount()
+          await load()
+          Alert.alert('Done', 'Your old account has been deleted.')
+        } catch (err) {
+          Alert.alert('Could not delete account', `${err.message}\n\nPlease try again.`)
+        } finally { setAccountBusy(false) }
       }},
     ])
   }
@@ -180,8 +219,7 @@ export default function Profile() {
     return <View style={[s.center, { backgroundColor: theme.bg0 }]}><ActivityIndicator size="large" color={theme.gold} /></View>
   }
 
-  const displayName = profile?.display_name || profile?.username || 'User'
-  const username    = profile?.username ? `@${profile.username}` : ''
+  const displayName = profile?.display_name || 'My Diary'
   const memberSince = profile?.created_at
     ? new Date(profile.created_at).toLocaleDateString('default', { month: 'long', year: 'numeric' })
     : ''
@@ -226,13 +264,12 @@ export default function Profile() {
                   <Ionicons name="pencil-outline" size={13} color={theme.textSub} />
                 </TouchableOpacity>
               </View>
-              {username ? <Text style={[s.heroHandle, { color: theme.gold }]}>{username}</Text> : null}
               {mediaParts.length > 0 && (
                 <Text style={[s.heroMedia, { color: theme.textMut }]}>
                   {mediaParts.join('  ·  ')}
                 </Text>
               )}
-              {memberSince ? <Text style={[s.heroSince, { color: theme.textMut }]}>Member since {memberSince}</Text> : null}
+              {memberSince ? <Text style={[s.heroSince, { color: theme.textMut }]}>Since {memberSince}</Text> : null}
             </View>
           </View>
         </View>
@@ -304,6 +341,9 @@ export default function Profile() {
           ))}
         </View>
 
+        {/* ── iCloud ── */}
+        {syncSupported && <SyncRow theme={theme} />}
+
         {/* ── Appearance ── */}
         <View style={[s.section, { backgroundColor: theme.bg1, borderColor: theme.text }]}>
           <Text style={[s.sectionLabel, { color: theme.textMut }]}>APPEARANCE</Text>
@@ -366,19 +406,21 @@ export default function Profile() {
 
         {/* ── Account ── */}
         <View style={[s.section, { backgroundColor: theme.bg1, borderColor: theme.text }]}>
-          <Text style={[s.sectionLabel, { color: theme.textMut }]}>ACCOUNT</Text>
+          <Text style={[s.sectionLabel, { color: theme.textMut }]}>REELFEEL</Text>
           {[
             { icon: 'information-circle-outline', label: 'About ReelFeel', onPress: () => setAboutOpen(true),                            trail: 'chevron-forward' },
             { icon: 'shield-checkmark-outline',   label: 'Privacy Policy', onPress: () => Linking.openURL('https://reelfeel.me/privacy'), trail: 'open-outline' },
-            { icon: 'log-out-outline',            label: 'Sign Out',       onPress: logout,                                               trail: 'chevron-forward', muted: true },
-          ].filter(item => !(webDemo && item.label === 'Sign Out')).map((item, i, arr) => (
+            ...(webDemo || account?.imported ? [] : [
+              { icon: 'download-outline', label: 'Bring Over My Old Diary', onPress: bringOverDiary, trail: 'chevron-forward' },
+            ]),
+          ].map((item, i, arr) => (
             <TouchableOpacity
               key={item.label}
               style={[s.linkRow, i < arr.length - 1 && { borderBottomWidth: StyleSheet.hairlineWidth * 2, borderBottomColor: theme.border }]}
               onPress={item.onPress}
             >
               <View style={[s.linkIconWrap, { backgroundColor: theme.bg2 }]}>
-                <Ionicons name={item.icon} size={19} color={item.muted ? theme.textMut : theme.gold} />
+                <Ionicons name={item.icon} size={19} color={theme.gold} />
               </View>
               <Text style={[s.linkText, { color: theme.text, flex: 1 }]}>{item.label}</Text>
               <Ionicons name={item.trail} size={16} color={theme.textMut} />
@@ -399,17 +441,19 @@ export default function Profile() {
             </View>
             <Ionicons name="chevron-forward" size={16} color="#ef4444" />
           </TouchableOpacity>
+          {account && <>
           <View style={s.dangerDivider} />
-          <TouchableOpacity style={s.dangerRow} onPress={confirmDeleteAccount}>
+          <TouchableOpacity style={s.dangerRow} onPress={confirmDeleteAccount} disabled={accountBusy}>
             <View style={s.dangerIcon}>
               <Ionicons name="person-remove-outline" size={19} color="#ff4444" />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={[s.dangerTitle, { color: '#ff4444' }]}>Delete Account</Text>
-              <Text style={s.dangerDesc}>Permanently delete account and all data</Text>
+              <Text style={[s.dangerTitle, { color: '#ff4444' }]}>{accountBusy ? 'Deleting…' : 'Delete Old Account'}</Text>
+              <Text style={s.dangerDesc}>Remove {account.email} and its online copy</Text>
             </View>
             <Ionicons name="chevron-forward" size={16} color="#ff4444" />
           </TouchableOpacity>
+          </>}
         </View>}
 
       </ScrollView>
@@ -457,7 +501,6 @@ const s = StyleSheet.create({
   heroNames:    { flex: 1, gap: 3 },
   heroNameRow:  { flexDirection: 'row', alignItems: 'center', gap: 8 },
   heroName:     { fontSize: 24, fontWeight: '900', letterSpacing: -0.5 },
-  heroHandle:   { fontSize: 13, fontWeight: '700' },
   heroMedia:    { fontSize: 12, letterSpacing: 0.2, marginTop: 2 },
   heroSince:    { fontSize: 11 },
   editIconBtn:  {

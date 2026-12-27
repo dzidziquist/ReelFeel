@@ -18,6 +18,7 @@ import { DEMO_HOME } from '../../lib/demoData'
 import { StarPicker } from '../../components/StarRating'
 import PosterCard from '../../components/PosterCard'
 import ActionSheet from '../../components/ActionSheet'
+import { useSetup } from '../../context/SetupContext'
 import { useTheme } from '../../context/ThemeContext'
 import { useTabBar } from '../../context/TabBarContext'
 
@@ -206,6 +207,7 @@ function EmptyForYou({ onPress, theme }) {
 }
 
 export default function Home() {
+  const { version } = useSetup()
   const { theme, isDark } = useTheme()
   const { onScroll, reset } = useTabBar()
   const insets = useSafeAreaInsets()
@@ -360,7 +362,7 @@ export default function Home() {
       getWatchStates(allItems)
         .then(states => setWatchStates(states))
         .catch(() => {})
-    }, [load])
+    }, [load, version])
   )
 
   async function handleRefresh() {
