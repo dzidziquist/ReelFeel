@@ -44,10 +44,16 @@ export function mergeSnapshots(snapshots) {
 
   for (const kind of ['entry', 'watchlist']) {
     for (const [id, row] of Object.entries(records[kind])) {
+      // Deleting everything covers rows the device that did it had never seen.
+      // Each gets its own note, so an import does not bring it back.
+      if (deleted.all >= row.updated_at && !(deleted[`${kind}:${id}`] >= deleted.all)) deleted[`${kind}:${id}`] = deleted.all
       // A deletion beats every edit made before it
       if (deleted[`${kind}:${id}`] >= row.updated_at || !records.media[row.media_id]) delete records[kind][id]
     }
   }
+  // Titles nothing refers to any more go too, so deleted ones do not linger in iCloud
+  const used = new Set([...Object.values(records.entry), ...Object.values(records.watchlist)].map(r => r.media_id))
+  for (const id of Object.keys(records.media)) if (!used.has(id)) delete records.media[id]
   return { version: 1, records, deleted }
 }
 
@@ -61,7 +67,7 @@ export function changesTo(store, merged) {
   }
   for (const [key, at] of Object.entries(merged.deleted))
     if (store.deleted.get(key) !== at) puts.push(['deleted', key, at])
-  for (const kind of ['entry', 'watchlist'])
+  for (const kind of ['entry', 'watchlist', 'media'])
     for (const id of store[kind].keys()) if (!merged.records[kind][id]) dels.push([kind, id])
   return { puts, dels }
 }

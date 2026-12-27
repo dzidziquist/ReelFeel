@@ -81,6 +81,11 @@ export async function importDiary() {
     const isNew = (kind, id, at) =>
       !store[kind].has(id) && !(store.deleted.get(`${kind}:${id}`) >= at)
 
+    // Bringing over an old diary after deleting everything is a fresh start for
+    // its rows, so date them after the deletion
+    const reset = store.deleted.get('all')
+    const stamp = at => (reset >= at ? new Date(Date.parse(reset) + 1).toISOString() : at)
+
     const added = new Set(store.media.keys())
     const toMedia = ({ watch_providers, ...row }) => {
       const id = mediaKey(row)
@@ -108,7 +113,7 @@ export async function importDiary() {
       const at = iso(rest.created_at)
       if (!isNew('entry', id, at)) continue
       puts.push(['entry', id, {
-        ...rest, id, media_id: toMedia(media), created_at: at, updated_at: at,
+        ...rest, id, media_id: toMedia(media), created_at: at, updated_at: stamp(at),
         emotion_ids: diary_entry_emotions.map(x => x.emotions).filter(Boolean).map(toEmotion),
       }])
       count++
@@ -120,7 +125,7 @@ export async function importDiary() {
       const at = iso(added_at)
       if (listed.has(id) || !isNew('watchlist', id, at)) continue
       listed.add(id)
-      puts.push(['watchlist', id, { id, media_id: toMedia(media), added_at: at, updated_at: at }])
+      puts.push(['watchlist', id, { id, media_id: toMedia(media), added_at: at, updated_at: stamp(at) }])
     }
 
     const here = store.profile.get('me')

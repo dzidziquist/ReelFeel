@@ -84,6 +84,26 @@ test('deleting everything clears iCloud and the other phone', () => {
   assert.ok(files().every(f => !read(f).includes('secret')))
 })
 
+test('deleting everything also covers entries this phone never received', () => {
+  const { phone, files, read } = world(), a = phone('a'), b = phone('b')
+  a(`${log(1, 'one')} ${SYNC}`); b(SYNC)
+  b(`${log(2, 'unseen')} await q.addToWatchlist(5, 'film'); ${SYNC}`)
+  assert.deepEqual(a(`await q.deleteAllMyData(); ${SYNC} ${reviews}`), [])
+  assert.deepEqual(b(`${SYNC} return [(await q.getDiary()).length, (await q.getWatchlist()).length]`), [0, 0])
+  assert.deepEqual(files().flatMap(f => Object.keys(JSON.parse(read(f)).records.media)), [])
+  // and the diary can be started again, on either phone
+  b(`${log(3, 'fresh')} ${SYNC}`)
+  assert.deepEqual(a(`${SYNC} ${reviews}`), ['fresh'])
+})
+
+test('an old account can still be imported after deleting everything', () => {
+  const { phone } = world(), a = phone('a'), b = phone('b')
+  a(`${log(1, 'one')} await q.deleteAllMyData(); ${SYNC} await importOld(); ${SYNC}`)
+  assert.deepEqual(b(`${SYNC} ${reviews}`), ['old 2', 'old 1'])
+  a(`await q.deleteAllMyData(); ${SYNC}`)
+  assert.deepEqual(b(`${SYNC} await importOld(); ${SYNC} ${reviews}`), [])
+})
+
 test('importing the same old account on two phones makes no duplicates, and keeps edits', () => {
   const { phone } = world(), a = phone('a'), b = phone('b')
   a(`await importOld(); const [e] = await q.getDiary(); await q.updateEntry(e.id, { ...e, review: 'edited' });

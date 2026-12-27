@@ -2,7 +2,7 @@
 import { fetchTMDBDetail, TMDB_IMG } from './tmdb'
 import { toLocalDateString, addDaysToDateString } from './dates'
 import { EMOTIONS } from '../constants/emotions'
-import { loadStore, mediaKey, mutate, newId } from './localStore'
+import { loadStore, mediaKey, mutate, newId, resetTime } from './localStore'
 
 const toURL      = p => p ? `${TMDB_IMG}/w500${p}`      : null
 const toBackdrop = p => p ? `${TMDB_IMG}/original${p}`  : null
@@ -357,8 +357,18 @@ export async function getUserGenreAffinity() {
 
 // ── Delete everything ─────────────────────────────────────────
 export async function deleteAllMyData() {
-  return mutate(store => ({
-    dels: ['entry', 'watchlist', 'media'].flatMap(kind => [...store[kind].keys()].map(id => [kind, id])),
-    puts: [['meta', 'clear_icloud', true]],
-  }))
+  return mutate(store => {
+    const at = resetTime(store)
+    const ids = kind => [...store[kind].keys()]
+    return {
+      raw: true,
+      dels: ['entry', 'watchlist', 'media'].flatMap(kind => ids(kind).map(id => [kind, id])),
+      puts: [
+        // Also covers rows on other devices that have not reached this phone yet
+        ['deleted', 'all', at],
+        ...['entry', 'watchlist'].flatMap(kind => ids(kind).map(id => ['deleted', `${kind}:${id}`, at])),
+        ['meta', 'clear_icloud', true],
+      ],
+    }
+  })
 }

@@ -4,7 +4,8 @@
 //
 // Diary data carries what iCloud sync needs: ids that mean the same thing on
 // every device, the time of the last edit (updated_at), and a note of what was
-// deleted and when (the 'deleted' kind, keyed 'entry:<id>' or 'watchlist:<id>').
+// deleted and when (the 'deleted' kind, keyed 'entry:<id>' or 'watchlist:<id>',
+// and 'all' for the last time everything was deleted).
 // 'meta' is about this phone only and is never synced.
 import * as SQLite from 'expo-sqlite'
 
@@ -40,7 +41,7 @@ export async function loadStore() {
 
 // Always later than what it replaces, even if another device's clock runs fast
 function editTime(store, kind, id) {
-  const before = [store[kind].get(id)?.updated_at, store.deleted.get(`${kind}:${id}`)]
+  const before = [store[kind].get(id)?.updated_at, store.deleted.get(`${kind}:${id}`), store.deleted.get('all')]
     .filter(Boolean).map(t => Date.parse(t) + 1)
   return new Date(Math.max(Date.now(), ...before)).toISOString()
 }
@@ -79,6 +80,14 @@ export function mutate(change) {
   })
   queue = run.catch(() => {})
   return run
+}
+
+/** The time to record for deleting everything: later than every edit this phone knows of. */
+export function resetTime(store) {
+  const known = [...store.entry.values(), ...store.watchlist.values()].map(r => r.updated_at)
+  return [...known, ...store.deleted.values()]
+    .reduce((latest, t) => (Date.parse(t) >= Date.parse(latest) ? new Date(Date.parse(t) + 1).toISOString() : latest),
+      new Date().toISOString())
 }
 
 /** Calls back after every change made on this phone. Returns a function that stops it. */
