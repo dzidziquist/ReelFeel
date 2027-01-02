@@ -17,9 +17,10 @@ import { useTheme } from '../context/ThemeContext'
  *   onPress    – function
  *   onLongPress– function (optional)
  *   watchState – { watched, liked, rated, inWatchlist } (optional)
+ *   times      – how often it was watched; 2 or more shows a "2×" badge (optional)
  *   style      – optional extra container style
  */
-function PosterCard({ item, width = 120, onPress, onLongPress, watchState, comingSoon = false, reason = null, style, userRating = null }) {
+function PosterCard({ item, width = 120, onPress, onLongPress, watchState, comingSoon = false, reason = null, style, userRating = null, times = 1 }) {
   const { theme } = useTheme()
   const height    = Math.round(width * 1.5)
   const isFilm    = item.media_type === 'film' || item.media_type === 'movie'
@@ -48,7 +49,7 @@ function PosterCard({ item, width = 120, onPress, onLongPress, watchState, comin
       activeOpacity={0.82}
       delayLongPress={350}
       style={[{ width }, style]}
-      accessibilityLabel={item.title}
+      accessibilityLabel={times > 1 ? `${item.title}, watched ${times} times` : item.title}
       accessibilityRole="button"
     >
       <View style={[s.imageWrap, { width, height, borderColor: theme.text, shadowColor: theme.shadowColor, shadowOpacity: theme.shadowOpacity }]}>
@@ -67,6 +68,13 @@ function PosterCard({ item, width = 120, onPress, onLongPress, watchState, comin
 
         {/* Coming Soon indicator — top right: blue dot, details in search chip */}
         {comingSoon && <View style={s.comingSoonBadge} />}
+
+        {/* Watched more than once — top right */}
+        {times > 1 && (
+          <View style={s.timesBadge}>
+            <Text style={[s.ratingText, { color: theme.gold }]}>{times}×</Text>
+          </View>
+        )}
 
         {/* Rating badge — bottom right: user rating when available, else TMDB */}
         {(userRating != null || item.tmdb_rating != null) && (
@@ -109,6 +117,12 @@ const s = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.85)',
     borderRadius: 3, paddingHorizontal: 5, paddingVertical: 3,
     flexDirection: 'row', alignItems: 'center', gap: 2,
+    borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)',
+  },
+  timesBadge:   {
+    position: 'absolute', top: 4, right: 4,
+    backgroundColor: 'rgba(0,0,0,0.85)',
+    borderRadius: 3, paddingHorizontal: 5, paddingVertical: 2,
     borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)',
   },
   ratingText:   { fontSize: 10, fontWeight: '800' },

@@ -396,7 +396,6 @@ export default function Home() {
         rating:      3,
         watched_on:  toLocalDateString(),
         review:      '',
-        rewatch:     false,
         emotion_ids: [],
       })
       setWatchStates(prev => {
@@ -436,7 +435,6 @@ export default function Home() {
         rating:      value,
         watched_on:  toLocalDateString(),
         review:      '',
-        rewatch:     false,
         emotion_ids: [],
       })
       setWatchStates(prev => {

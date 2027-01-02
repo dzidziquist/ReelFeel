@@ -1,7 +1,7 @@
 // Web demo stand-in for lib/queries.js: same functions, backed by sample data
 // kept in memory, so the demo on dzidziquist.com stores nothing.
 import { CATALOG, EMOTIONS, DEMO_USER, DEMO_PROFILE, byTmdb, norm, mediaRow, seedState } from './catalog'
-import { computeInsights } from '../stats'
+import { computeInsights, earlierWatch } from '../stats'
 
 const state = seedState()
 let profile = { ...DEMO_PROFILE }
@@ -31,7 +31,8 @@ export async function createEntry({ tmdb_id, media_type, rating, watched_on, rev
   await tick()
   const media = await getOrCreateMedia(tmdb_id, media_type)
   const entry = {
-    id: state.nextEntry++, media_id: media.id, rating, watched_on, review: review || '', rewatch: !!rewatch,
+    id: state.nextEntry++, media_id: media.id, rating, watched_on, review: review || '',
+    rewatch: rewatch ?? !!earlierWatch(state.entries.map(fullEntry), { ...media, season_number, episode_number, watched_on }),
     season_number: season_number || null, episode_number: episode_number || null,
     created_at: new Date().toISOString(), emotion_ids,
   }

@@ -42,6 +42,13 @@ test('edits and deletions carry over, and deletions stay deleted', () => {
   assert.deepEqual(b(`${SYNC} ${reviews}`), ['edited'])
 })
 
+test('quick logging marks a rewatch by itself, and a choice made by hand is kept', () => {
+  const a = world().phone('a')
+  assert.deepEqual(a(`${log(1, 'first')} await q.createEntry({ tmdb_id: 1, media_type: 'movie', rating: 4, watched_on: '2026-01-01' });
+    await q.createEntry({ tmdb_id: 1, media_type: 'film', rating: 4, watched_on: '2026-02-01', rewatch: false });
+    return (await q.getDiary()).map(e => e.rewatch)`), [false, true, false])
+})
+
 test('an edit made while files are being read is kept', () => {
   const { phone } = world(), a = phone('a'), b = phone('b')
   a(`${log(1, 'one')} ${SYNC}`)

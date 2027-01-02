@@ -2,7 +2,7 @@
 import { fetchTMDBDetail, TMDB_IMG } from './tmdb'
 import { EMOTIONS } from '../constants/emotions'
 import { loadStore, mediaKey, mutate, newId, resetTime } from './localStore'
-import { computeInsights } from './stats'
+import { computeInsights, earlierWatch } from './stats'
 
 const toURL      = p => p ? `${TMDB_IMG}/w500${p}`      : null
 const toBackdrop = p => p ? `${TMDB_IMG}/original${p}`  : null
@@ -82,13 +82,15 @@ export async function getDiary() {
   return [...store.entry.values()].sort(byDate).map(e => fmtEntry(store, e))
 }
 
+// Leave `rewatch` out to have it worked out from the diary
 export async function createEntry({ tmdb_id, media_type, rating, watched_on, review, rewatch, emotion_ids = [], season_number, episode_number }) {
   const details = await mediaDetails(tmdb_id, media_type)
   return mutate(store => {
     const { media, puts } = ensureMedia(store, details)
+    const diary = [...store.entry.values()].map(e => fmtEntry(store, e))
     const entry = {
       id: newId(), media_id: media.id, watched_on, rating,
-      review: review || '', rewatch: !!rewatch,
+      review: review || '', rewatch: rewatch ?? !!earlierWatch(diary, { ...media, season_number, episode_number, watched_on }),
       season_number: season_number || null, episode_number: episode_number || null,
       created_at: new Date().toISOString(), emotion_ids: [...emotion_ids],
     }

@@ -13,6 +13,7 @@ import { StarPicker } from '../components/StarRating'
 import TVEpisodeBrowser from '../components/TVEpisodeBrowser'
 import { useTheme } from '../context/ThemeContext'
 import { toLocalDateString } from '../lib/dates'
+import { earlierWatch } from '../lib/stats'
 
 export default function LogEntry() {
   const params   = useLocalSearchParams()
@@ -25,6 +26,7 @@ export default function LogEntry() {
 
   const [media, setMedia]               = useState(null)
   const [emotions, setEmotions]         = useState([])
+  const [diary, setDiary]               = useState([])
   const [searchQ, setSearchQ]           = useState('')
   const [searchResults, setSearchResults] = useState([])
   const [showDatePicker, setShowDatePicker] = useState(false)
@@ -34,7 +36,7 @@ export default function LogEntry() {
     watched_on:     toLocalDateString(new Date()),
     rating:         3,
     review:         '',
-    rewatch:        false,
+    rewatch:        null,   // null until the user touches the switch: worked out from the diary
     emotion_ids:    [],
     season_number:  '',
     episode_number: '',
@@ -43,6 +45,7 @@ export default function LogEntry() {
   const [loading, setLoading] = useState(false)
 
   useEffect(() => { getEmotions().then(setEmotions).catch(() => {}) }, [])
+  useEffect(() => { getDiary().then(setDiary).catch(() => {}) }, [])
 
   useEffect(() => {
     if (!tmdbId) return
@@ -80,7 +83,7 @@ export default function LogEntry() {
   }
 
   function selectMedia(r) {
-    setForm(f => ({ ...f, tmdb_id: r.tmdb_id, media_type: r.media_type }))
+    setForm(f => ({ ...f, tmdb_id: r.tmdb_id, media_type: r.media_type, rewatch: null }))
     setMedia({
       tmdb_id: r.tmdb_id, media_type: r.media_type,
       title: r.title, year: r.year,
@@ -110,6 +113,7 @@ export default function LogEntry() {
     }
   }
 
+  const earlier  = !editId && form.tmdb_id ? earlierWatch(diary, form) : undefined
   const showForm = !!media || !!editId
   const isFilm   = form.media_type === 'film' || form.media_type === 'movie'
 
@@ -285,9 +289,16 @@ export default function LogEntry() {
 
           {/* Rewatch */}
           <View style={s.rewatchRow}>
-            <Text style={[s.rewatchLabel, { color: theme.textSub }]}>This was a rewatch</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={[s.rewatchLabel, { color: theme.textSub }]}>This was a rewatch</Text>
+              {earlier && (
+                <Text style={[s.rewatchHint, { color: theme.textMut }]}>
+                  Last logged {new Date(earlier.watched_on + 'T00:00:00').toLocaleDateString('default', { month: 'short', day: 'numeric', year: 'numeric' })}
+                </Text>
+              )}
+            </View>
             <Switch
-              value={form.rewatch}
+              value={form.rewatch ?? !!earlier}
               onValueChange={v => setForm(f => ({ ...f, rewatch: v }))}
               trackColor={{ true: theme.red, false: theme.bg3 }}
               thumbColor={theme.text}
@@ -368,6 +379,7 @@ const s = StyleSheet.create({
   },
   rewatchRow:         { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   rewatchLabel:       { fontSize: 13 },
+  rewatchHint:        { fontSize: 11, marginTop: 2 },
   actions:            { flexDirection: 'row', gap: 12, paddingTop: 8 },
   submitBtn:          {
     flex: 1, borderRadius: 6, paddingVertical: 14, alignItems: 'center',

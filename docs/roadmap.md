@@ -7,6 +7,7 @@
 ## v2.1.1 — Stats by year
 - **Year row in Diary**: stats, calendar and entries for one year.
 - Films and shows are counted once each, stats update after a deletion, and the calendar covers 12 months.
+- **Rewatches**: recognised automatically when logging, and posters in Diary show "2×".
 
 ## v2.2.0 — Discovery & Personalisation
 - **Improved recommendations**: explain why a title is recommended ("Because you loved Ne Zha 2")

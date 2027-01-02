@@ -8,7 +8,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { BlurView } from 'expo-blur'
 import { getDiary, deleteEntry, getEmotions } from '../../lib/queries'
-import { computeInsights, inYear, yearsOf } from '../../lib/stats'
+import { computeInsights, inYear, timesWatched, yearsOf } from '../../lib/stats'
 import { updateWidgetEntry, updateWidgetStats } from '../../lib/widgetBridge'
 import { DEMO_MODE } from '../../constants/demo'
 import { DEMO_ENTRIES, DEMO_EMOTIONS } from '../../lib/demoData'
@@ -232,6 +232,7 @@ export default function Diary() {
   // Back to all time if the chosen year's last entry is deleted
   const year        = years.includes(pickedYear) ? pickedYear : null
   const yearEntries = useMemo(() => inYear(entries, year), [entries, year])
+  const times       = useMemo(() => timesWatched(yearEntries), [yearEntries])
   const insights    = useMemo(() => computeInsights(yearEntries), [yearEntries])
 
   // A year and a date range would fight each other, so the latest choice wins
@@ -399,6 +400,7 @@ export default function Diary() {
                   width={ITEM_WIDTH}
                   watchState={{ watched: true, liked: Number(item.rating) >= 4, rated: true, inWatchlist: false }}
                   userRating={item.rating}
+                  times={times.get(item.media.id)}
                   onPress={() => router.push(`/media/${item.media.tmdb_id}?type=${item.media.media_type}`)}
                   onLongPress={() => handleDelete(item.id)}
                 />

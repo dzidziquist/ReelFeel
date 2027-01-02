@@ -76,7 +76,7 @@ export default function SectionAll() {
           await createEntry({
             tmdb_id: sheet.item.tmdb_id, media_type: sheet.item.media_type,
             rating: 3, watched_on: toLocalDateString(),
-            review: '', rewatch: false, emotion_ids: [],
+            review: '', emotion_ids: [],
           })
           setWatchStates(prev => {
             const m = new Map(prev)
