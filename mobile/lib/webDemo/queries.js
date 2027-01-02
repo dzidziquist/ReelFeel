@@ -1,7 +1,7 @@
 // Web demo stand-in for lib/queries.js: same functions, backed by sample data
 // kept in memory, so the demo on dzidziquist.com stores nothing.
 import { CATALOG, EMOTIONS, DEMO_USER, DEMO_PROFILE, byTmdb, norm, mediaRow, seedState } from './catalog'
-import { toLocalDateString, addDaysToDateString } from '../dates'
+import { computeInsights } from '../stats'
 
 const state = seedState()
 let profile = { ...DEMO_PROFILE }
@@ -52,42 +52,7 @@ export async function deleteEntry(id) {
 }
 
 export async function getInsights() {
-  await tick()
-  const now = new Date()
-  const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
-  let totalMovies = 0, totalTV = 0, ratingSum = 0, ratingCount = 0, thisMonth = 0, totalRuntime = 0
-  const emotionCount = {}
-  for (const e of state.entries) {
-    const m = mediaById(e.media_id)
-    if (m.media_type === 'film') totalMovies++; else totalTV++
-    if (e.rating) { ratingSum += Number(e.rating); ratingCount++ }
-    if (e.watched_on.startsWith(month)) thisMonth++
-    totalRuntime += m.runtime || 0
-    for (const em of emotionsFor(e.emotion_ids)) {
-      emotionCount[em.name] ??= { count: 0, name: em.name, icon: em.icon }
-      emotionCount[em.name].count++
-    }
-  }
-  const days = [...new Set(state.entries.map(e => e.watched_on))].sort((a, b) => b.localeCompare(a))
-  const today = toLocalDateString(now)
-  let streak = 0
-  const latest = days.find(d => d <= today)
-  if (latest === today || latest === addDaysToDateString(today, -1)) {
-    let expected = latest
-    for (const d of days) {
-      if (d > today) continue
-      if (d !== expected) break
-      streak++
-      expected = addDaysToDateString(expected, -1)
-    }
-  }
-  const sorted = Object.values(emotionCount).sort((a, b) => b.count - a.count)
-  return {
-    totalMovies, totalTV, totalEntries: state.entries.length,
-    avgRating: ratingCount ? ratingSum / ratingCount : null,
-    thisMonth, totalRuntime, streak,
-    topEmotion: sorted[0] ?? null, topEmotions: sorted.slice(0, 3),
-  }
+  return computeInsights(await getDiary())
 }
 
 export async function getLibrary(type) {

@@ -1,9 +1,8 @@
-import { memo, useState, useMemo } from 'react'
+import { memo, useMemo, useRef, useState } from 'react'
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from 'react-native'
 import { useTheme } from '../context/ThemeContext'
 import { toLocalDateString } from '../lib/dates'
 
-const WEEKS     = 13
 const DAYS      = 7
 const CELL_SIZE = 12
 const CELL_GAP  = 3
@@ -28,12 +27,15 @@ function cellColor(count, theme) {
 }
 
 /**
- * GitHub-style calendar heatmap showing last 91 days of watch activity.
+ * GitHub-style calendar heatmap of watch activity: one calendar year, or the
+ * last 12 months when no year is given. Opens at the most recent weeks.
  * Props: entries – array of { watched_on: 'YYYY-MM-DD' }
  */
-export default memo(function CalendarHeatmap({ entries = [], onDateSelect, selectedDate }) {
+export default memo(function CalendarHeatmap({ entries = [], year, onDateSelect, selectedDate }) {
   const { theme }   = useTheme()
   const [tooltip, setTooltip] = useState(null)
+  const scroller = useRef(null)
+  const placed   = useRef(false)
 
   const { weeks, monthLabels } = useMemo(() => {
     const countMap = new Map()
@@ -44,19 +46,22 @@ export default memo(function CalendarHeatmap({ entries = [], onDateSelect, selec
 
     const today = new Date()
     today.setHours(0, 0, 0, 0)
-    const startDate = addDays(today, -(WEEKS * DAYS - 1))
+    const startDate = year ? new Date(Number(year), 0, 1) : addDays(today, -364)
+    const yearEnd   = year ? new Date(Number(year), 11, 31) : today
+    const endDate   = yearEnd < today ? yearEnd : today
     const gridStart = addDays(startDate, -startDate.getDay())
+    const weekCount = Math.floor(Math.round((endDate - gridStart) / 86400000) / DAYS) + 1
 
     const monthLabels = []
     const weeks = []
 
-    for (let w = 0; w < WEEKS; w++) {
+    for (let w = 0; w < weekCount; w++) {
       const weekDays = []
       for (let d = 0; d < DAYS; d++) {
         const date    = addDays(gridStart, w * 7 + d)
         const key     = toLocalDateString(date)
         const count   = countMap.get(key) ?? 0
-        const inRange = date >= startDate && date <= today
+        const inRange = date >= startDate && date <= endDate
         weekDays.push({ date, key, count, inRange })
         if (d === 0 && date.getDate() <= 7) {
           monthLabels.push({ weekIdx: w, label: date.toLocaleString('default', { month: 'short' }) })
@@ -65,10 +70,20 @@ export default memo(function CalendarHeatmap({ entries = [], onDateSelect, selec
       weeks.push(weekDays)
     }
     return { weeks, monthLabels }
-  }, [entries])
+  }, [entries, year])
 
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+    <View>
+    <ScrollView
+      ref={scroller}
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      onContentSizeChange={() => {
+        if (placed.current) return
+        placed.current = true
+        scroller.current?.scrollToEnd({ animated: false })
+      }}
+    >
       <View style={s.root}>
         {/* Month labels row — explicit height so absolute children don't collapse parent */}
         <View style={[s.monthRow, { marginLeft: DAY_COL_W + COL_GAP }]}>
@@ -129,29 +144,30 @@ export default memo(function CalendarHeatmap({ entries = [], onDateSelect, selec
             ))}
           </View>
         </View>
-
-        {/* Tooltip */}
-        {tooltip && (
-          <View style={[s.tooltip, { backgroundColor: theme.bg2, borderColor: theme.border }]}>
-            <Text style={[s.tooltipText, { color: theme.text }]}>
-              {tooltip.count > 0
-                ? `${tooltip.count} title${tooltip.count !== 1 ? 's' : ''} on ${tooltip.date.toLocaleDateString('default', { month: 'short', day: 'numeric' })}`
-                : `No watches on ${tooltip.date.toLocaleDateString('default', { month: 'short', day: 'numeric' })}`
-              }
-            </Text>
-          </View>
-        )}
-
-        {/* Legend */}
-        <View style={s.legend}>
-          <Text style={[s.legendLabel, { color: theme.textMut }]}>Less</Text>
-          {[0, 1, 2, 4, 5].map(n => (
-            <View key={n} style={[s.legendCell, { backgroundColor: cellColor(n, theme) }]} />
-          ))}
-          <Text style={[s.legendLabel, { color: theme.textMut }]}>More</Text>
-        </View>
       </View>
     </ScrollView>
+
+    {/* Tooltip */}
+    {tooltip && (
+      <View style={[s.tooltip, { backgroundColor: theme.bg2, borderColor: theme.border }]}>
+        <Text style={[s.tooltipText, { color: theme.text }]}>
+          {tooltip.count > 0
+            ? `${tooltip.count} title${tooltip.count !== 1 ? 's' : ''} on ${tooltip.date.toLocaleDateString('default', { month: 'short', day: 'numeric' })}`
+            : `No watches on ${tooltip.date.toLocaleDateString('default', { month: 'short', day: 'numeric' })}`
+          }
+        </Text>
+      </View>
+    )}
+
+    {/* Legend */}
+    <View style={s.legend}>
+      <Text style={[s.legendLabel, { color: theme.textMut }]}>Less</Text>
+      {[0, 1, 2, 4, 5].map(n => (
+        <View key={n} style={[s.legendCell, { backgroundColor: cellColor(n, theme) }]} />
+      ))}
+      <Text style={[s.legendLabel, { color: theme.textMut }]}>More</Text>
+    </View>
+    </View>
   )
 })
 

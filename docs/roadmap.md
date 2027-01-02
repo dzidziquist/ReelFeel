@@ -4,6 +4,10 @@
 - **No login**: diaries are saved on the phone and synced through the user's own iCloud. Old accounts are imported once; Supabase is retired when everyone has moved.
 - **Instagram story share card**: on diary entry, generate a styled image (poster + title + star rating + emotions + ReelFeel logo) using `react-native-view-shot`, pass to iOS share sheet.
 
+## v2.1.1 — Stats by year
+- **Year row in Diary**: stats, calendar and entries for one year.
+- Films and shows are counted once each, stats update after a deletion, and the calendar covers 12 months.
+
 ## v2.2.0 — Discovery & Personalisation
 - **Improved recommendations**: explain why a title is recommended ("Because you loved Ne Zha 2")
 - **Mood-based discovery**: "Show me something that'll make me feel Joyful"

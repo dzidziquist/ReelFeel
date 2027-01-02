@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   View, Text, FlatList, TouchableOpacity, ActivityIndicator,
-  Alert, RefreshControl, Dimensions, StyleSheet, Modal, Pressable,
+  Alert, RefreshControl, Dimensions, ScrollView, StyleSheet, Modal, Pressable,
 } from 'react-native'
 import { useRouter, useFocusEffect } from 'expo-router'
 import { Ionicons } from '@expo/vector-icons'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { BlurView } from 'expo-blur'
-import { getDiary, deleteEntry, getInsights, getEmotions } from '../../lib/queries'
-import { updateWidgetEntry } from '../../lib/widgetBridge'
+import { getDiary, deleteEntry, getEmotions } from '../../lib/queries'
+import { computeInsights, inYear, yearsOf } from '../../lib/stats'
+import { updateWidgetEntry, updateWidgetStats } from '../../lib/widgetBridge'
 import { DEMO_MODE } from '../../constants/demo'
-import { DEMO_ENTRIES, DEMO_INSIGHTS, DEMO_EMOTIONS } from '../../lib/demoData'
+import { DEMO_ENTRIES, DEMO_EMOTIONS } from '../../lib/demoData'
 import EntryCard from '../../components/EntryCard'
 import SwipeableRow from '../../components/SwipeableRow'
 import { FilterPanel } from '../../components/FilterSortBar'
@@ -90,9 +91,35 @@ function applyFiltersSort(entries, filters, sort) {
   return result
 }
 
-function InsightsBlock({ insights, entries, showHeatmap, onToggleHeatmap, theme, calendarDate, onDateSelect }) {
-  if (!insights) return null
-  const { totalMovies, totalTV, avgRating, thisMonth } = insights
+function YearRow({ years, year, onSelect, theme }) {
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.yearScroll} contentContainerStyle={s.yearRow}>
+      {[null, ...years].map(y => {
+        const active = y === year
+        return (
+          <TouchableOpacity
+            key={y ?? 'all'}
+            onPress={() => onSelect(y)}
+            hitSlop={{ top: 6, bottom: 6 }}
+            accessibilityRole="button"
+            accessibilityState={{ selected: active }}
+            style={[s.yearChip, active
+              ? { backgroundColor: theme.gold, borderColor: theme.gold }
+              : { backgroundColor: theme.bg1, borderColor: theme.text }]}
+          >
+            <Text style={[s.yearText, { color: active ? '#000' : theme.textSub }, active && { fontWeight: '800' }]}>{y ?? 'All time'}</Text>
+          </TouchableOpacity>
+        )
+      })}
+    </ScrollView>
+  )
+}
+
+function InsightsBlock({ insights, year, entries, showHeatmap, onToggleHeatmap, theme, calendarDate, onDateSelect }) {
+  const { totalMovies, totalTV, avgRating, thisMonth, topMonth } = insights
+  const last = year
+    ? { value: new Date(2000, topMonth, 1).toLocaleString('default', { month: 'short' }), label: 'Top Month' }
+    : { value: thisMonth, label: 'This Month' }
   return (
     <View>
       <View style={[s.insightsBar, { backgroundColor: theme.bg1, borderColor: theme.text }]}>
@@ -102,7 +129,7 @@ function InsightsBlock({ insights, entries, showHeatmap, onToggleHeatmap, theme,
         <View style={[s.divider, { backgroundColor: theme.text }]} />
         <View style={s.stat}><Text style={[s.statVal, { color: theme.gold }]}>{avgRating ? avgRating.toFixed(1) : '—'}</Text><Text style={[s.statLbl, { color: theme.textMut }]}>Avg ★</Text></View>
         <View style={[s.divider, { backgroundColor: theme.text }]} />
-        <View style={s.stat}><Text style={[s.statVal, { color: theme.gold }]}>{thisMonth}</Text><Text style={[s.statLbl, { color: theme.textMut }]}>This Month</Text></View>
+        <View style={s.stat}><Text style={[s.statVal, { color: theme.gold }]}>{last.value}</Text><Text style={[s.statLbl, { color: theme.textMut }]}>{last.label}</Text></View>
       </View>
 
       <TouchableOpacity onPress={onToggleHeatmap} style={[s.heatmapToggle, { borderBottomColor: theme.text }]}>
@@ -116,6 +143,8 @@ function InsightsBlock({ insights, entries, showHeatmap, onToggleHeatmap, theme,
       {showHeatmap && (
         <View style={[s.heatmapBox, { backgroundColor: theme.bg1, borderColor: theme.text }]}>
           <CalendarHeatmap
+            key={year ?? 'all'}
+            year={year}
             entries={entries}
             selectedDate={calendarDate}
             onDateSelect={onDateSelect}
@@ -144,7 +173,7 @@ export default function Diary() {
   const insets             = useSafeAreaInsets()
 
   const [entries,     setEntries]     = useState([])
-  const [insights,    setInsights]    = useState(null)
+  const [pickedYear,  setPickedYear]  = useState(null)
   const [emotions,    setEmotions]    = useState([])
   const [loading,     setLoading]     = useState(true)
   const [refreshing,  setRefreshing]  = useState(false)
@@ -161,14 +190,12 @@ export default function Diary() {
     setError('')
     if (DEMO_MODE) {
       setEntries(DEMO_ENTRIES)
-      setInsights(DEMO_INSIGHTS)
       setEmotions(DEMO_EMOTIONS)
       return
     }
     try {
-      const [data, ins, emos] = await Promise.all([getDiary(), getInsights(), getEmotions()])
+      const [data, emos] = await Promise.all([getDiary(), getEmotions()])
       setEntries(data)
-      setInsights(ins)
       setEmotions(emos)
       updateWidgetEntry(data)
     } catch (err) {
@@ -189,13 +216,29 @@ export default function Diary() {
         onPress: async () => {
           try {
             await deleteEntry(id)
-            setEntries(prev => prev.filter(e => e.id !== id))
+            const left = await getDiary()
+            setEntries(left)
+            updateWidgetEntry(left)
+            updateWidgetStats(computeInsights(left))
           } catch {
             Alert.alert('Error', 'Could not delete entry. Please try again.')
           }
         },
       },
     ])
+  }
+
+  const years = useMemo(() => yearsOf(entries), [entries])
+  // Back to all time if the chosen year's last entry is deleted
+  const year        = years.includes(pickedYear) ? pickedYear : null
+  const yearEntries = useMemo(() => inYear(entries, year), [entries, year])
+  const insights    = useMemo(() => computeInsights(yearEntries), [yearEntries])
+
+  // A year and a date range would fight each other, so the latest choice wins
+  function selectYear(y) {
+    setPickedYear(y)
+    setCalendarDate(null)
+    setFilters(f => ({ ...f, startDate: '', endDate: '' }))
   }
 
   const availableGenres = useMemo(() => {
@@ -212,10 +255,10 @@ export default function Diary() {
   ].filter(Boolean).length + (filters.startDate || filters.endDate ? 1 : 0)
 
   const displayed = useMemo(() => {
-    const base = applyFiltersSort(entries, filters, sort)
+    const base = applyFiltersSort(yearEntries, filters, sort)
     if (!calendarDate) return base
     return base.filter(e => e.watched_on?.slice(0, 10) === calendarDate)
-  }, [entries, filters, sort, calendarDate])
+  }, [yearEntries, filters, sort, calendarDate])
   const groups     = groupByMonth(displayed)
 
   const listData = []
@@ -235,22 +278,26 @@ export default function Diary() {
       <View style={s.titleRow}>
         <View style={{ flex: 1 }}>
           <Text style={[s.title, { color: theme.text }, displayType(theme), theme.style === 'ticket' && { fontSize: 34 }]}>{theme.style === 'ticket' ? 'Diary' : 'My Diary'}</Text>
-          <Text style={[s.subtitle, { color: theme.textMut }]}>{entries.length} {entries.length === 1 ? 'entry' : 'entries'} logged</Text>
+          <Text style={[s.subtitle, { color: theme.textMut }]}>{yearEntries.length} {yearEntries.length === 1 ? 'entry' : 'entries'} {year ? `in ${year}` : 'logged'}</Text>
         </View>
       </View>
 
       {error ? (
         <View style={s.errorBox}><Text style={s.errorText}>{error}</Text></View>
       ) : (
+        <>
+        {years.length > 0 && <YearRow years={years} year={year} onSelect={selectYear} theme={theme} />}
         <InsightsBlock
           insights={insights}
-          entries={entries}
+          year={year}
+          entries={yearEntries}
           showHeatmap={showHeatmap}
           onToggleHeatmap={() => setShowHeatmap(v => !v)}
           theme={theme}
           calendarDate={calendarDate}
           onDateSelect={setCalendarDate}
         />
+        </>
       )}
     </View>
   )
@@ -414,7 +461,10 @@ export default function Diary() {
         <FilterPanel
           theme={theme}
           filters={filters}
-          onFiltersChange={(f) => { setFilters(f); setFilterOpen(false) }}
+          onFiltersChange={(f) => {
+            if (f.startDate || f.endDate) { setPickedYear(null); setCalendarDate(null) }
+            setFilters(f); setFilterOpen(false)
+          }}
           onClose={() => setFilterOpen(false)}
           emotions={emotions}
           availableGenres={availableGenres}
@@ -433,6 +483,10 @@ const s = StyleSheet.create({
   titleRow:     { marginBottom: 14 },
   title:        { fontSize: 24, fontWeight: '800' },
   subtitle:     { fontSize: 11, marginTop: 3 },
+  yearScroll:   { marginHorizontal: -16, marginBottom: 12, flexGrow: 0 },
+  yearRow:      { paddingHorizontal: 16, gap: 8 },
+  yearChip:     { borderRadius: 18, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 15, paddingVertical: 8 },
+  yearText:     { fontSize: 13, fontWeight: '600' },
   gridRow:      { gap: GAP, marginBottom: GAP },
   insightsBar:  {
     flexDirection: 'row', alignItems: 'center', borderRadius: 6, padding: 14, borderWidth: StyleSheet.hairlineWidth, marginBottom: 10,

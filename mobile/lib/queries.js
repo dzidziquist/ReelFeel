@@ -1,8 +1,8 @@
 // The diary, watchlist and profile, read from and written to this phone.
 import { fetchTMDBDetail, TMDB_IMG } from './tmdb'
-import { toLocalDateString, addDaysToDateString } from './dates'
 import { EMOTIONS } from '../constants/emotions'
 import { loadStore, mediaKey, mutate, newId, resetTime } from './localStore'
+import { computeInsights } from './stats'
 
 const toURL      = p => p ? `${TMDB_IMG}/w500${p}`      : null
 const toBackdrop = p => p ? `${TMDB_IMG}/original${p}`  : null
@@ -116,59 +116,7 @@ export async function deleteEntry(id) {
 
 // ── Insights ──────────────────────────────────────────────────
 export async function getInsights() {
-  const store   = await loadStore()
-  const entries = [...store.entry.values()].map(e => fmtEntry(store, e))
-  const now     = new Date()
-  const month   = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
-
-  let totalMovies = 0, totalTV = 0, ratingSum = 0, ratingCount = 0
-  let thisMonth = 0, totalRuntime = 0
-  const emotionCount = {}
-
-  for (const e of entries) {
-    if (e.media.media_type === 'film') totalMovies++
-    else totalTV++
-    if (e.rating) { ratingSum += Number(e.rating); ratingCount++ }
-    if (e.watched_on.startsWith(month)) thisMonth++
-    totalRuntime += e.media.runtime || 0
-    for (const em of e.emotions) {
-      emotionCount[em.name] ??= { count: 0, name: em.name, icon: em.icon }
-      emotionCount[em.name].count++
-    }
-  }
-
-  // Streak: consecutive calendar days with at least one entry, ending today
-  // (or yesterday, so the streak survives until the end of today).
-  const uniqueDays = [...new Set(entries.map(e => e.watched_on).filter(Boolean))].sort((a, b) => b.localeCompare(a))
-  const today      = toLocalDateString(now)
-  const yesterday  = addDaysToDateString(today, -1)
-  let streak = 0
-  const latest = uniqueDays.find(d => d <= today)
-  if (latest === today || latest === yesterday) {
-    let expected = latest
-    for (const day of uniqueDays) {
-      if (day > today) continue
-      if (day === expected) {
-        streak++
-        expected = addDaysToDateString(expected, -1)
-      } else {
-        break
-      }
-    }
-  }
-
-  const topEmotions = Object.values(emotionCount).sort((a, b) => b.count - a.count).slice(0, 3)
-  return {
-    totalMovies,
-    totalTV,
-    totalEntries: entries.length,
-    avgRating:    ratingCount ? (ratingSum / ratingCount) : null,
-    thisMonth,
-    totalRuntime,
-    streak,
-    topEmotion:   topEmotions[0] ?? null,
-    topEmotions,
-  }
+  return computeInsights(await getDiary())
 }
 
 // ── Library ───────────────────────────────────────────────────
